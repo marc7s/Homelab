@@ -66,26 +66,6 @@
     group: '{{ ansible_user }}'
     mode: '0644'
 
-# Stopping the container validates the compose, which will fail if it contains an `env_file` path that has not yet been created
-- name: 'Make sure remote env files exists so the next step does not fail'
-  become: true
-  become_method: su
-  become_user: root
-  ansible.builtin.file:
-    path: '{{ remote_env_directory }}/{{ item | get_remote_env_filename(env_name, strip_env_file_name) }}'
-    state: touch
-  with_items: '{{ local_env_files }}'
-
-- name: 'Stop {{ env_name }}-{{ project_name }} container'
-  become: true
-  become_method: su
-  become_user: root
-  community.docker.docker_compose_v2:
-    project_src: '{{ remote_build_directory }}'
-    files:
-      - '{{ remote_compose_path }}'
-    state: 'absent'
-
 # Copy and unencrypt the environment files and place them in the correct place on the remote
 - name: Copy env file
   become: true
@@ -98,6 +78,16 @@
     group: '{{ ansible_user }}'
     mode: '0644'
   with_items: '{{ local_env_files }}'
+
+- name: 'Stop {{ env_name }}-{{ project_name }} container'
+  become: true
+  become_method: su
+  become_user: root
+  community.docker.docker_compose_v2:
+    project_src: '{{ remote_build_directory }}'
+    files:
+      - '{{ remote_compose_path }}'
+    state: 'absent'
 
 
 - name: 'Deploy {{ env_name }}-{{ project_name }} container'
