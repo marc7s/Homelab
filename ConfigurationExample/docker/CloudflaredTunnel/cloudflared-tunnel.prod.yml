@@ -1,0 +1,16 @@
+services:
+
+  prod-tunnel:
+    image: cloudflare/cloudflared:2026.10.2
+    container_name: prod-cloudflared-tunnel
+    restart: always # Prod should restart automatically on VM startup
+    command: tunnel --metrics 127.0.0.1:2000 run # The metrics server provides the readiness endpoint used by the healthcheck
+    env_file:
+      - /Deploy/prod-cloudflared-tunnel/.env # Contains TUNNEL_TOKEN, from the `.env.prod.vault` file in this folder
+    healthcheck:
+      # The image has no shell or HTTP client, but cloudflared can check its own readiness endpoint on the metrics server
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 30s

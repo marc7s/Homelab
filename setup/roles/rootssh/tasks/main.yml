@@ -1,14 +1,15 @@
 ---
-- name: Enable root SSH login
+# Root can log in with an SSH key (used by the VS Code Remote SSH plugin to develop on the server), but never with a password.
+# The keys are authorized by `setup/ssh-setup.yml`
+- name: Only allow root to log in with an SSH key
   become: true
-  become_method: su
   become_user: root
-  
   ansible.builtin.lineinfile:
     dest: /etc/ssh/sshd_config
-    regexp: "^PermitRootLogin"
-    line: "PermitRootLogin yes"
+    regexp: "^#?PermitRootLogin"
+    line: "PermitRootLogin prohibit-password"
+    validate: /usr/sbin/sshd -t -f %s
     backup: true
     state: present
   notify:
-    - restart ssh
+    - Restart ssh

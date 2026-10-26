@@ -1,5 +1,8 @@
 ---
 PORTS:
+    Dashboard: 8080
+    Gatus: 8081
+
     FullStackWebApp:
         Backend:
             DEV: 5001

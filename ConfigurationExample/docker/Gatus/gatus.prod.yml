@@ -1,0 +1,17 @@
+services:
+
+  prod-gatus:
+    image: twinproduction/gatus:v5.37.0
+    container_name: prod-gatus
+    restart: always # Prod should restart automatically on VM startup
+    ports:
+      - "{{ PORTS.Gatus }}:8080"
+    environment:
+      - GATUS_CONFIG_PATH=/config/config.yaml
+    volumes:
+      - /Deploy/prod-gatus/config:/config:ro # Rendered from `Containers/Gatus/config.yaml.j2` by the deployment
+      - prod-gatus-data:/data # Uptime history
+    # No healthcheck: the image has no shell or HTTP client for Docker to run one with. Homepage shows the Gatus status instead
+
+volumes:
+  prod-gatus-data:

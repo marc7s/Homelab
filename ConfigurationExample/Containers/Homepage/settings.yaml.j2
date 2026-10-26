@@ -1,0 +1,22 @@
+---
+# Homepage settings, see https://gethomepage.dev/configs/settings/
+# The files in this folder ending in `.j2` are Ansible templates, rendered and deployed by the `Deploy Homepage` task in `deploy/infra-deploy.yml`
+# Note: use Ansible templating ({{ '{{ ... }}' }}) rather than Homepage's own variable substitution, as they share the same syntax
+
+title: Homelab
+theme: dark
+color: slate
+headerStyle: clean
+target: _blank
+statusStyle: dot
+
+layout:
+  Infrastructure:
+    style: row
+    columns: 4
+  PROD:
+    style: row
+    columns: 4
+  DEV:
+    style: row
+    columns: 4

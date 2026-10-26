@@ -2,18 +2,46 @@
 - name: Setup controller
   become: true
   hosts: controller
+  vars:
+    smb_credentials_directory: /etc/samba/credentials
   tasks:
-    - name: Install NFS kernel server to access NFS shares
+    - name: Install CIFS utilities to mount SMB shares
       ansible.builtin.apt:
-        name: nfs-kernel-server
+        name: cifs-utils
         state: present
-    
+
+    - name: Create the SMB credentials directory
+      ansible.builtin.file:
+        path: '{{ smb_credentials_directory }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    # The credentials are stored in root-only files instead of in the mount options, so the passwords do not end up in /etc/fstab
+    - name: Create the SMB credentials files
+      ansible.builtin.copy:
+        dest: '{{ smb_credentials_directory }}/{{ item.path | regex_replace("[^A-Za-z0-9]+", "_") | trim("_") }}'
+        content: |
+          username={{ item.username }}
+          password={{ item.password }}
+        owner: root
+        group: root
+        mode: '0600'
+      with_items: "{{ controller_smb_mounts }}"
+      when: item.username is defined
+      no_log: true
+
     - name: Set up the mounts
       ansible.posix.mount:
         src: "{{ item.src }}"
         path: "{{ item.path }}"
-        opts: "{{ item.opts }}"
+        opts: >-
+          {{ (([item.opts] if item.opts | default('') | length > 0 else [])
+             + (['credentials=' + smb_credentials_directory + '/' + (item.path | regex_replace('[^A-Za-z0-9]+', '_') | trim('_'))] if item.username is defined else []))
+             | join(',') }}
         boot: true
         state: mounted
         fstype: cifs
       with_items: "{{ controller_smb_mounts }}"
+      no_log: true

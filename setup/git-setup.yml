@@ -1,0 +1,9 @@
+---
+# Sets up git on the servers so the users can pull from (and push to) GitHub without being asked for credentials.
+# Run it on its own with `ansible-playbook setup/git-setup.yml`, for example after rotating the token,
+# it is also part of the server setup playbooks (run only this part of them with `--tags git`)
+- name: Set up git access
+  hosts: "{{ git_setup_hosts | default('homelab_proxmox:homelab_docker') }}"
+  gather_facts: false
+  roles:
+    - git_access

@@ -1,2 +1,0 @@
-FROM {{ image_name }}
-COPY . /var/www/html

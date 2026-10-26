@@ -1,6 +1,7 @@
 ---
 relative_compose_root: '{{ relative_project_root }}'
 remote_build_directory: '/Repos/{{ relative_project_root }}'
+remote_compose_directory: '/Deploy/compose'
 required_folders: []
 build: true
 strip_env_file_name: true

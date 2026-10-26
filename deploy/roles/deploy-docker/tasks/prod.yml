@@ -1,5 +1,5 @@
 ---
-- name: Deploy
+- name: "{{ env }}-{{ project_name }} | Deploy"
   ansible.builtin.include_tasks:
     file: shared.yml
   vars:

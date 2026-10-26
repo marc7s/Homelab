@@ -1,0 +1,21 @@
+---
+# Install with `pipx install pre-commit` and enable with `pre-commit install`, see the README
+repos:
+  - repo: local
+    hooks:
+      - id: ansible-vault-encrypted
+        name: Ensure vault files are encrypted
+        entry: scripts/check-vault-encrypted.sh
+        language: script
+        files: (^|/)(vault|[^/]*\.vault)$
+        exclude: ^ConfigurationExample/ # The example vault files are intentionally unencrypted
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+
+  - repo: https://github.com/ansible/ansible-lint
+    rev: v26.8.0
+    hooks:
+      - id: ansible-lint

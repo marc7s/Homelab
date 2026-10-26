@@ -1,38 +1,37 @@
 ---
-- name: Prepare docker VM
-  become: true
-  become_method: su
-  become_user: root
-  hosts: homelab_docker
-  roles:
-    - geerlingguy.pip
-    - rootssh # Used with VS Code SSH plugin to develop remotely
-  tasks:
-    - name: Install pip packages
-      ansible.builtin.pip:
-        name:
-          # This is required due to an issue (could not use geerlingguy.pip role as he recommends), see:
-          # https://github.com/ansible-collections/community.docker/issues/672#issuecomment-1763439818
-          # and
-          # https://www.reddit.com/r/ansible/comments/ffphxz/rant_centos_7_ansible_dockercompose_so_much_hair/
-          - PyYAML==5.3.1
-          # This is also required due to another issue:
-          # https://github.com/docker/docker-py/issues/3194
-          - docker==6.1.3
-          - docker-compose
-          - PyMySQL
+- name: Set up SSH access to the docker VM
+  ansible.builtin.import_playbook: ssh-setup.yml
+  vars:
+    ssh_setup_hosts: homelab_docker
+  tags:
+    - ssh
+
+- name: Set up git access on the docker VM
+  ansible.builtin.import_playbook: git-setup.yml
+  vars:
+    git_setup_hosts: homelab_docker
+  tags:
+    - git
 
 - name: Setup docker VM
   become: true
-  become_method: su
   become_user: root
   hosts: homelab_docker
   roles:
+    - rootssh # Root may log in with a key (used with the VS Code SSH plugin to develop remotely), never with a password
     - geerlingguy.docker
   tasks:
-    - name: Install Rsync, used by Ansible synchronize
+    - name: Install packages
       ansible.builtin.apt:
-        name: rsync
+        name:
+          - rsync # Used by Ansible synchronize
+          - npm # Used for development
+          - curl
+          - nfs-common # Used to access NFS shares
+          - qemu-guest-agent # Lets Proxmox show the IP of the VM and shut it down cleanly
+          # Used by the community.docker modules
+          # (Docker Compose V2 itself is installed as a Docker CLI plugin by geerlingguy.docker)
+          - python3-requests
         state: present
 
     - name: Enable Rsync
@@ -41,22 +40,13 @@
         state: started
         enabled: true
 
-    - name: Install npm, used for development
-      ansible.builtin.apt:
-        name: npm
-        state: present
+    - name: Enable the QEMU guest agent
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent
+        state: started
+        enabled: true
 
-    - name: Install curl
-      ansible.builtin.apt:
-        name: curl
-        state: present
-
-    - name: Install NFS kernel server to access NFS shares
-      ansible.builtin.apt:
-        name: nfs-kernel-server
-        state: present
-
-    # Note: This does not work currently and so has been disabled
+    # Disabled by default, set `docker_nfs_mounts_enabled: true` in the group vars to manage the mounts in `docker_nfs_mounts`
     - name: Set up the mounts
       ansible.posix.mount:
         src: "{{ item.src }}"
@@ -66,22 +56,7 @@
         state: mounted
         fstype: nfs
       with_items: "{{ docker_nfs_mounts }}"
-      when: false
-
-    - name: Copy Portainer docker compose
-      ansible.builtin.copy:
-        src: files/portainer-docker-compose.yml
-        dest: /docker-compose.yml
-        owner: docker
-        group: docker
-        mode: '0644'
-
-    - name: Set git credentials
-      ansible.builtin.lineinfile:
-        path: ~/.git-credentials
-        line: 'https://{{ vault_github_username }}:{{ vault_github_pat }}@github.com'
-        create: true
-        state: present
+      when: docker_nfs_mounts_enabled | default(false)
 
     - name: Create Repos folder
       ansible.builtin.file:
@@ -89,7 +64,7 @@
         state: directory
         owner: docker
         group: docker
-        mode: '0644'
+        mode: '0755'
 
     - name: Create Static Websites folder
       ansible.builtin.file:
@@ -97,55 +72,43 @@
         state: directory
         owner: docker
         group: docker
-        mode: '0644'
+        mode: '0755'
 
-    # With this setting enabled, if you clone a repo to a Linux machine that has been pushed from a Windows machine,
-    # the file permissions could be different, causing git to think of them as different files, therefore
-    # thinking that the repository has local changes and is not in sync with the remote. This disables that check
-    - name: Disable filemode checks to not differenciate files when cloning between Windows and Linux machines
-      community.general.git_config:
-        name: core.filemode
-        scope: global
-        value: 'false'
+    # The repositories are cloned over HTTPS without credentials in the URL, git uses the token set up by `git-setup.yml`
+    - name: Clone repositories
+      block:
+        # If the repositories have already been cloned, but the permissions have changed git will fail
+        # with an error of dubious ownership. Therefore we disable it temporarily to clone the repositories
+        - name: Temporarily disable safe directory checks
+          community.general.git_config:
+            name: safe.directory
+            scope: global
+            value: '*'
 
-    # If the repositories have already been cloned, but the permissions have changed git will fail
-    # with an error of dubious ownership. Therefore we disable it temporarily to clone the repositories
-    - name: Temporarily disable safe directory checks
-      community.general.git_config:
-        name: safe.directory
-        scope: global
-        value: '*'
+        - name: Clone Configuration repository
+          ansible.builtin.git:
+            repo: 'https://github.com/{{ vault_github_username }}/{{ configuration_repository_name }}.git'
+            dest: '{{ remote_repo_dir }}/Configuration'
+            version: HEAD
 
-    - name: Clone Configuration repository
-      ansible.builtin.git:
-        repo: 'https://{{ vault_github_pat }}@github.com/{{ vault_github_username }}/{{ configuration_repository_name }}.git'
-        dest: '{{ remote_repo_dir }}/Configuration'
-        accept_hostkey: true
+        - name: Clone Docker container repositories
+          ansible.builtin.git:
+            repo: 'https://github.com/{{ vault_github_username }}/{{ item }}.git'
+            dest: '/Repos/{{ item }}'
+            version: HEAD
+          loop: "{{ docker_container_repositories }}"
 
-    - name: Clone Docker container repositories
-      ansible.builtin.git:
-        repo: 'https://{{ vault_github_pat }}@github.com/{{ vault_github_username }}/{{ item }}.git'
-        dest: '/Repos/{{ item }}'
-        accept_hostkey: true
-      loop: "{{ docker_container_repositories }}"
+        - name: Clone static website repositories
+          ansible.builtin.git:
+            repo: 'https://github.com/{{ vault_github_username }}/{{ item }}.git'
+            dest: '/Repos/Static-Websites/{{ item }}'
+            version: HEAD
+          loop: "{{ docker_static_website_repositories }}"
 
-    - name: Clone static website repositories
-      ansible.builtin.git:
-        repo: 'https://{{ vault_github_pat }}@github.com/{{ vault_github_username }}/{{ item }}.git'
-        dest: '/Repos/Static-Websites/{{ item }}'
-        accept_hostkey: true
-      loop: "{{ docker_static_website_repositories }}"
-
-    - name: Re-enable safe directory checks
-      community.general.git_config:
-        name: safe.directory
-        scope: global
-        state: absent
-
-    - name: Start Portainer
-      community.docker.docker_compose_v2:
-        project_src: /
-        project_name: 'portainer'
-        files:
-          - docker-compose.yml
-      register: output
+      always:
+        # Runs even if a clone fails, so the safe directory checks are never left disabled
+        - name: Re-enable safe directory checks
+          community.general.git_config:
+            name: safe.directory
+            scope: global
+            state: absent

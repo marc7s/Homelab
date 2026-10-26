@@ -1,12 +1,19 @@
 services:
   
-  prod-fullstackwebapp-sqlserver:
-    image: "mcr.microsoft.com/mssql/server:2022-latest"
+  prod-fullstackwebapp-database:
+    image: "mcr.microsoft.com/mssql/server:2022-CU27-GDR1-ubuntu-22.04"
     container_name: prod-fullstackwebapp-database
     restart: always # Prod should restart automatically on VM startup
     ports:
       - "{{ PORTS.FullStackWebApp.Database.PROD }}:1433" # Prod ports
     env_file:
-      - /Deploy/prod-leaderboard-database/.env # Used by the MS SQL image
+      - /Deploy/prod-fullstackwebapp-database/.env # Used by the MS SQL image
     volumes:
-      - /Deploy/prod-leaderboard-database:/var/opt/mssql:Z # Create a volume to persistantly store DB data
+      - /Deploy/prod-fullstackwebapp-database:/var/opt/mssql:Z # Create a volume to persistantly store DB data
+    healthcheck:
+      # Checks that SQL Server accepts connections, without needing the SA password
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/1433' || exit 1"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 1m

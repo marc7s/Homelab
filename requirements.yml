@@ -1,0 +1,15 @@
+---
+# Ansible collections and roles used by the playbooks, install with
+# `ansible-galaxy install -r requirements.yml`
+# Roles are installed into `.ansible/roles` (see `roles_path` in `ansible.cfg`), which is ignored by git
+collections:
+  - name: community.general
+  - name: community.docker
+    version: '>=3.6.0' # Required for the `pull` option of docker_compose_v2
+  - name: community.proxmox
+  - name: ansible.posix
+  - name: ansible.utils
+
+roles:
+  - name: geerlingguy.docker
+    version: 8.0.0

@@ -1,0 +1,36 @@
+#cloud-config
+# Cloud-init configuration for the docker VM, rendered by `setup/proxmox-setup.yml` and applied on the first boot.
+# It creates a user for Ansible to connect with, and sets a root password, as the docker VM uses `su` rather than `sudo`
+# (see `group_vars/homelab_docker/vars.yml`). The DNS name of the VM is set in your own DNS, not here
+hostname: {{ modules.docker.name }}
+manage_etc_hosts: true
+
+users:
+  - name: {{ vault_docker_ssh_username }}
+    gecos: {{ vault_docker_ssh_username }}
+    shell: /bin/bash
+    lock_passwd: false
+    hashed_passwd: "{{ vault_docker_ssh_password | password_hash('sha512', docker_vm_password_salt) }}"
+    ssh_authorized_keys:
+      - "{{ lookup('ansible.builtin.file', controller_ssh_private_key_path ~ '.pub') }}"
+{% for key in ssh_keys_extra_public_keys | default([]) %}
+      - "{{ key }}"
+{% endfor %}
+
+chpasswd:
+  expire: false
+  users:
+    - name: root
+      password: "{{ vault_docker_root_password | password_hash('sha512', docker_vm_password_salt) }}"
+      type: hash
+
+# The user may still log in with its password (for example from the Proxmox console), root only with a key
+ssh_pwauth: true
+disable_root: false
+
+package_update: true
+packages:
+  - qemu-guest-agent
+
+runcmd:
+  - systemctl enable --now qemu-guest-agent

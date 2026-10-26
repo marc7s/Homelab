@@ -1,0 +1,15 @@
+---
+# The docker VM does not have sudo installed, so privilege escalation uses `su` with the root password
+ansible_become_method: su
+
+# Set to true to let `setup/docker-setup.yml` mount the NFS shares listed in `docker_nfs_mounts` (defined in the vault)
+docker_nfs_mounts_enabled: false
+
+# The host:port combinations you open Homepage with in the browser, separated by commas
+homepage_allowed_hosts: "{{ inventory_hostname }}:{{ PORTS.Dashboard }}"
+
+ssh_keys_exclusive: false
+
+# The API of TrueNAS the dashboard (Homepage) reads with the key in `vault_homepage_truenas_api_key`:
+# 1 for the REST API of TrueNAS before 26.04, 2 for the websocket API of TrueNAS 25.04 and later
+homepage_truenas_widget_version: 2

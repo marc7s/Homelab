@@ -1,4 +1,11 @@
 ---
+- name: Set up SSH access to Proxmox
+  ansible.builtin.import_playbook: ssh-setup.yml
+  vars:
+    ssh_setup_hosts: homelab_proxmox
+  tags:
+    - ssh
+
 - name: Pre-setup of Proxmox VE
   become: true
   become_user: root
@@ -30,7 +37,7 @@
             regexp: '^deb https://enterprise.proxmox.com/debian/ceph-quincy bookworm enterprise'
             replace: |-
               # deb https://enterprise.proxmox.com/debian/ceph-quincy bookworm enterprise
-              
+
               # No-Subscription repository
               deb http://download.proxmox.com/debian/ceph-quincy bookworm no-subscription
 
@@ -38,3 +45,16 @@
           ansible.builtin.apt:
             force_apt_get: true
             update_cache: true
+
+# After the repositories above, since git is installed from them
+- name: Set up git access on Proxmox
+  ansible.builtin.import_playbook: git-setup.yml
+  vars:
+    git_setup_hosts: homelab_proxmox
+  tags:
+    - git
+
+- name: Create the Proxmox API token for the dashboard
+  ansible.builtin.import_playbook: dashboard-setup.yml
+  tags:
+    - dashboard

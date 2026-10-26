@@ -1,0 +1,9 @@
+---
+# Sets up SSH key authentication from the Ansible controller to the servers.
+# Run it on its own with `ansible-playbook setup/ssh-setup.yml`, it is also part of the server setup playbooks (run only this part of them with `--tags ssh`).
+# The first time, Ansible connects with the passwords from the inventory, after which the SSH key is used
+- name: Set up SSH access
+  hosts: "{{ ssh_setup_hosts | default('homelab_proxmox:homelab_docker') }}"
+  gather_facts: false
+  roles:
+    - ssh_keys

@@ -12,7 +12,7 @@
       ansible.builtin.fail:
         msg: 'The ports file could not be found. Ensure that you have a "ports.yml" file located in the "Configuration/group_vars/all/" folder.'
       when: 'not ports_file_stat.stat.exists'
-    
+
     - name: Parse the contents
       ansible.builtin.set_fact:
         ports_content: '{{ (lookup("file", ports_file_path) | from_yaml | ansible.utils.to_paths(wantlist=false)).values() }}'

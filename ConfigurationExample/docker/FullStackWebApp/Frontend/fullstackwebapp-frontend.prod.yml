@@ -10,3 +10,10 @@ services:
       - "{{ PORTS.FullStackWebApp.Frontend.PROD }}:{{ 80 }}" # Prod ports (note that you can even use templating when deploying with the deploy-docker or deploy-static-web roles)
     volumes:
       - /usr/app/node_modules # Create a volume for `node_modules` so node modules are not overwritten during build
+    healthcheck:
+      # Uses whichever HTTP client the image has (nginx images have curl, alpine images have wget, node images have node)
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || wget -q -O /dev/null http://127.0.0.1/ || node -e \"require('http').get('http://127.0.0.1/', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 30s

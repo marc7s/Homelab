@@ -19,8 +19,12 @@
         - angularapp
       block:
         - name: Deploy application database
-          include_role:
+          ansible.builtin.include_role:
             name: deploy-docker
+            apply:
+              tags:
+                - angularapp
+                - fullstackwebapp-database
           vars:
             build: false
             relative_project_root: FullStackWebApp/Database
@@ -61,24 +65,33 @@
           import_role:
             name: deploy-docker
           vars:
+            build: false
             relative_project_root: php
+            remote_build_directory: '/Deploy/{{ env }}-php'
             project_name: 'php'
             compose_name: 'php'
+            required_folders:
+              - '/Deploy/{{ env }}-php'
           tags:
             - static
             - static-php
             - static-websites
 
         - name: Deploy static websites
-          include_role:
+          ansible.builtin.include_role:
             name: deploy-static-web
+            apply:
+              tags:
+                - static
+                - static-websites
+                - static-sites
           vars:
-            image_name: 'nginx:bookworm'
+            image_name: 'nginx:1.30.6-trixie'
             relative_project_root: '{{ item.relative_project_root }}'
             project_name: '{{ item.project_name }}'
-            php_processor_name: '{{ env_name }}-php'
+            php_processor_name: '{{ env }}-php'
             php_processor_port: 9000
-            external_port: '{{ (env_name == "prod") | ternary(item.prod_port, item.dev_port) }}'
+            external_port: '{{ (env == "prod") | ternary(item.prod_port, item.dev_port) }}'
           # For each of the following folders that contain static websites, deploy them
           loop:
             - { project_name: 'site1', relative_project_root: 'Site 1', dev_port: 5050, prod_port: 7050 }
@@ -87,3 +100,4 @@
           tags:
             - static
             - static-websites
+            - static-sites

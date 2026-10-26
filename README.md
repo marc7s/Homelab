@@ -8,7 +8,8 @@ This project provides a way to provision a server running Proxmox for use in a h
   * Cloudflare DDNS
   * Running databases
 * A Home Assistant instance
-* A [Homer](https://github.com/bastienwirtz/homer) homepage for your homelab, which you can easily configure as a landing page with all the links you need to your different programs or machines
+* A [Homepage](https://gethomepage.dev) dashboard for your homelab, which you can easily configure as a landing page with all the links you need to your different programs or machines, showing the status and health of your containers
+* A [Gatus](https://github.com/TwiN/gatus) health dashboard that monitors your services and can alert you when something goes down
 
 In short, you can define the containers, programs, virtual machines etc that you want to have on your server as code files, and then easily deploy it all to the server using this project.
 
@@ -38,7 +39,11 @@ On the remote homelab server: any repositories will be placed in the `/Repos` fo
 To keep everything organized, ports are placed in the `Configuration/group_vars/all/ports.yml` file. This allows you to keep all ports in one single file, allowing you to easily change them while looking for potential clashes. You can then reference those in your docker compose files with templating. To ensure you do not have any port clashes, you can run the `ansible-playbook setup/validate-port-clashes.yml` command to automatically check for port clashes, as long as it has the same type of structure as the example ports file.
 
 ## Static data and configs for containers
-The `Containers` folder contains any data for your containers that you want version controlled. For example, [Homer](https://github.com/bastienwirtz/homer) is an easy to configure homepage for your homelab. A `Homer` directory can be used as in the example to keep your `Homer` homepage version controlled. If you want to update your homelab homepage, you can simply edit the `config.yml` file inside the `Homer` folder to modify your homepage. You will not see any files inside this directory from the start, but once you start the `Homer` container, it will generate the files for you. Then you can edit them. *Note:* you do not want any dynamic data in here as that will generate changes to your repository every time the container changes those files. `Homer` only reads from that folder, it does not write to it which means that it is a good fit for the `Containers` folder use case.
+The `Containers` folder contains any data for your containers that you want version controlled. *Note:* you do not want any dynamic data in here as that will generate changes to your repository every time the container changes those files.
+
+Files ending in `.j2` are Ansible templates, which are rendered when deploying. This lets them use the ports from `ports.yml` and the hosts from `hosts.yml`, so you never have to update a port in more than one place. As an example:
+* `Containers/Homepage` contains the configuration for the [Homepage](https://gethomepage.dev) dashboard. Edit `services.yaml.j2` to change the links on your dashboard, and put any custom icons in the `icons` folder. Setting `server` and `container` on a service shows the status and health of that container, which Homepage reads through a read-only Docker socket proxy
+* `Containers/Gatus` contains the configuration for [Gatus](https://github.com/TwiN/gatus), which checks your services every minute and shows their uptime history. To get alerts in Discord when something goes down, add a `vault_gatus_discord_webhook` with a Discord webhook URL to your `group_vars/homelab_docker/vault` file
 
 ## Docker container configuration
 **Note: The deployment is based on Docker Compose V2.**
@@ -46,6 +51,10 @@ The `Containers` folder contains any data for your containers that you want vers
 The `docker` folder contains all the configurations for your containers. Create a new folder inside here if you want a new container. Inside your container subfolder, you can put a `.env.prod.vault` or `.env.dev.vault` file as in the example, **HOWEVER** you should use encrypt these files so you do not have secrets in plain text, especially since you probably want to push your code to GitHub (even though in a private repository). As an example, for the `FullStackWebApp` example, you can run `ansible-vault create Configuration/docker/FullStackWebApp/Backend/.env.dev.vault` and enter your environment variables in that file. The files in the `ConfigurationExample` folder are *unencrypted for transparency*, but you should not reuse those files, instead use `ansible-vault` as explained to encrypt the files. But make sure you follow the name convention as seen in the `ConfigurationExample` folder, as the deployment scripts will look for files following that name convention.
 
 Moving on to the actual containers, put your docker compose files inside that same folder, as seen in the `FullStackWebApp` example with the two compose files `fullstackwebapp-backend.dev.yml` and `fullstackwebapp-backend.prod.yml` for the two different environments.
+
+Give your containers a `healthcheck` as in the examples, so Docker, Portainer and Homepage can show whether they are healthy and not only whether they are running. The healthcheck runs inside the container, so it can only use tools that exist in the image (for example `curl` in nginx images, `node` in Node.js images, or a TCP check with `bash` for databases).
+
+If a container only uses a pulled image (it is not built), set `build: false` when deploying it with the `deploy-docker` role. The image is then pulled on every deployment, so you get the latest image for its tag.
 
 ## General instructions for configuration
 You can customize your homelab by creating your own Ansible deployment scripts or docker composes, all in the `Configuration/` folder, where you will still have access to tools from the main repository such as the deployment roles in `/deploy/roles`. This will allow you to use this repository as a library for your own scripts, but also for instructions or examples. By having your own data inside the ignored `Configuration/` folder, you will still be able to pull the latest changes for new functionality or bug fixes, all while keeping your own Homelab IaC in your own private repository.
@@ -105,7 +114,7 @@ Next, you can open the repository by running `code .` while still inside the `Re
 ### Installing Ansible prerequisites
 In order for Ansible to work, we need to install some prerequisites. Run the following commands in the terminal:
 1. Installing python:
-  1. `sudo apt update && upgrade`
+  1. `sudo apt update && sudo apt upgrade`
   2. `sudo apt install python3 python3-pip ipython3`
 2. Installing pipx:
   1. `python3 -m pip install --user pipx`
@@ -199,44 +208,49 @@ iface vmbr10 inet manual
   bridge-fd 0
 ```
 
-## Preparing TrueNAS Scale and Docker
+## Preparing TrueNAS Scale
 1. [Download](https://www.truenas.com/download-truenas-scale/) the TrueNAS Scale ISO that you want, and then go into `Configuration/group_vars/homelab_proxmox/vars.yml` and update the name of the ISO file for the TrueNAS Scale config, making sure it exactly matches the name of the ISO file (including the `.iso` file extension)
 2. Upload the ISO to Proxmox through `Datacenter -> homelabservername -> local -> ISO Images -> Upload` and select the TrueNAS Scale ISO file
-3. [Download](https://www.debian.org/download) a Debian ISO that you want and then go into `Configuration/group_vars/homelab_proxmox/vars.yml` and update the name of the ISO file for the Docker config, making sure it exactly matches the name of the ISO file (including the `.iso` file extension)
-4. Upload the ISO to Proxmox through `Datacenter -> homelabservername -> local -> ISO Images -> Upload` and select the Docker ISO file
 
-## Setting up the SSH connection to the Proxmox server
-1. On the host computer (the control node, from which you will run the Ansible scripts), generate a new SSH key by running `ssh-keygen -t ed25519` in a shell. That will generate a private and a public key file, place these inside the `.ssh` folder for easy access
-2. Go to your Proxmox server, and in one of the nodes open a Shell instance. There, edit the authorized SSH keys file by running `nano .ssh/authorized_keys` and adding the contents of `[your-ssh-key-name].pub` on a new line. Save the file and exit
-3. Validate the connection by opening a terminal on the host computer, and running `ssh root@[your-proxmox-server-ip]`
+The Docker VM does not need an ISO, it is created from a Debian cloud image that is downloaded automatically. You can change which image is used with `cloud_image_url` and `cloud_image_checksum` in the same file.
+
+## SSH keys
+The playbooks connect to the servers with an SSH key, and the inventory does not contain any SSH passwords. If you use WSL, the key belongs to your Windows user (`C:\Users\YOUR_USER\.ssh\id_ed25519`), so the same key works both in Windows (for example in VS Code) and in WSL. Ansible uses a copy of it in `~/.ssh/id_ed25519` in WSL, since OpenSSH in WSL refuses keys on the Windows drive. Without WSL, the key is simply `~/.ssh/id_ed25519`.
+
+The server setup playbooks start by running `setup/ssh-setup.yml`, which
+* generates the key pair if it does not exist (for your Windows user if you use WSL), and keeps the copy in WSL up to date
+* trusts the host key of each server the first time it connects, so you do not have to SSH into a server manually first, also in Windows. A host key that changes later (for example after reinstalling a server) is never replaced automatically, remove the old one with `ssh-keygen -R SERVER_IP_HERE` once you know why it changed
+* authorizes the key for the SSH user and for `root` on each server, together with any keys in `ssh_keys_extra_public_keys`
+* adds an entry for each server to the SSH config in both WSL and Windows, named after the server in `Configuration/hosts.yml` and logging in as `root` with the key. With `docker.local.com` in the inventory, you connect with `ssh docker.local.com`, or pick `docker.local.com` in the VS Code Remote SSH extension
+
+As the key is not authorized on a new server yet, the first run has to log in with the password of the server instead. Run it once per server with `--ask-pass` (`-k`), and enter the SSH password when asked:
+```
+ansible-playbook setup/ssh-setup.yml --limit homelab_proxmox --ask-pass
+```
+After that, the key is used. The Docker VM does not need this, as cloud-init authorizes the key when the VM is created. You can run `setup/ssh-setup.yml` again at any time, or use `--tags ssh` on the server setup playbooks. If you replace the key of your Windows user, run it once more: it authorizes the new key while still connecting with the old copy, and only then updates the copy in WSL.
+
+On the Docker VM, `root` can only log in with a key, never with a password, and any key that is not authorized by `setup/ssh-setup.yml` is removed (`ssh_keys_exclusive: true` in `Configuration/group_vars/homelab_docker/vars.yml`). This is not enabled for Proxmox, as the `authorized_keys` of its root user also contains the keys Proxmox uses itself.
 
 ## Installing Ansible
 1. Install [Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html#installing-ansible-on-specific-operating-systems)
 2. Verify your installation by running `ansible --version`
-3. Install Ansible-Lint
-`pip install ansible-lint`
-4. Install the Ansible `community.general` collection to install the Proxmox KVM module
-`ansible-galaxy collection install community.general`
-5. Install the Ansible `docker` collection to install the docker compose module
-`ansible-galaxy collection install community.docker`
-6. Install the Ansible `posix` collection to install the synchronize module
-`ansible-galaxy collection install ansible.posix`
-7. Install the Ansible `utils` collection to install the to_paths module
-`ansible-galaxy collection install ansible.utils`
-8. Install sshpass
+3. Install the Ansible collections and roles used by the playbooks
+`ansible-galaxy install -r requirements.yml`
+4. Install the linters and the pre-commit hooks, see [Linting and pre-commit hooks](#linting-and-pre-commit-hooks)
+5. Install sshpass
 `sudo apt install sshpass`
-9. Install pass
+6. Install pass
 `sudo apt install pass`
-10. Generate a GPG key for the password store and save it
-`gpg --full-generate-key`´
-11. Initialize the password store with the `pub` string from the generated GPG key
+7. Generate a GPG key for the password store and save it
+`gpg --full-generate-key`
+8. Initialize the password store with the `pub` string from the generated GPG key
 `pass init [GPG pub]`
-12. Add the ansible password
+9. Add the ansible password
 `pass insert ansible-vault-password`
-13. Create a vault file
+10. Create a vault file
 `ansible-vault create Configuration/group_vars/all/vault`
-14. Add a password for that file if asked in a popup. This will be required later if the file needs to be viewed or changed
-15. Enter the following content (with your own settings) inside that file and save it
+11. Add a password for that file if asked in a popup. This will be required later if the file needs to be viewed or changed
+12. Enter the following content (with your own settings) inside that file and save it
 ```yml
 ---
 vault_proxmox_ssh_username: YOUR_HOMELAB_SERVER_SSH_USERNAME_FOR_SUDO_COMMANDS_ON_THE_PROXMOX_SERVER
@@ -251,15 +265,31 @@ vault_docker_ssh_password: YOUR_DOCKER_VM_SSH_PASSWORD
 vault_docker_root_password: YOUR_DOCKER_VM_ROOT_PASSWORD
 
 vault_github_username: YOUR_GITHUB_USERNAME
-vault_github_pat: YOUR_GITHUB_PERSONAL_ACCESS_TOKEN
+vault_github_pat: YOUR_GITHUB_PERSONAL_ACCESS_TOKEN # See the `Git access on the servers` section
 
 local_repo_dir: THE_PATH_TO_THIS_REPO_IN_WSL
 remote_repo_dir: THE_PATH_TO_THIS_REPO_ON_YOUR_REMOTE_SERVERS
 
 control_node_root_password: THE_ROOT_PASSWORD_FOR_YOUR_ANSIBLE_CONTROL_NODE
 ```
-12. Remove the placeholder `Configuration/group_vars/all/vault.example` file
-13. You are now ready to run the playbooks using the `ansible-playbook` command. You will be instructed later when you should run playbooks. **If there are issues with the vault password file when trying to run the playbooks**, you could circumvent that by adding the parameter `--ask--vault-pass` to the end of the `ansible-playbook` command if you are having a hard time fixing the issue.
+13. Remove the placeholder `Configuration/group_vars/all/vault.example` file
+14. You are now ready to run the playbooks using the `ansible-playbook` command. You will be instructed later when you should run playbooks. **If there are issues with the vault password file when trying to run the playbooks**, you could circumvent that by adding the parameter `--ask-vault-pass` to the end of the `ansible-playbook` command if you are having a hard time fixing the issue.
+
+## Linting and pre-commit hooks
+The repository is linted with [yamllint](https://github.com/adrienverge/yamllint) and [ansible-lint](https://github.com/ansible/ansible-lint), both locally through pre-commit hooks and on GitHub through the `Lint` workflow.
+1. Install pre-commit
+`pipx install pre-commit`
+2. Enable the hooks for this repository by running `pre-commit install` in the root of this repository
+3. Enable the hooks for your Configuration repository by running `pre-commit install` inside the `Configuration` folder
+
+The hooks lint the files you commit, and refuse to commit any vault file (files named `vault` or ending in `.vault`) that is not encrypted with Ansible Vault, so you never push secrets in plain text by mistake. You can also run all hooks on every file with `pre-commit run --all-files`.
+
+## Git access on the servers
+The servers access your GitHub repositories over HTTPS with a token, so cloning, pulling and pushing never asks for credentials. The token is stored in `~/.git-credentials` (only readable by that user) for the SSH user and `root`, and git is configured to use it. The remote URLs of the repositories do not contain the token.
+1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to your Configuration repository and every repository the servers clone, with the `Contents` permission set to `Read-only` (or `Read and write` if you want to push from the servers, for example when developing on the docker VM through VS Code)
+2. Put it in `vault_github_pat` in `Configuration/group_vars/all/vault`, as shown above
+
+It is set up by `setup/git-setup.yml`, which is part of the server setup playbooks. When the token expires, update it in the vault and run `ansible-playbook setup/git-setup.yml` (or `--tags git` on the server setup playbooks).
 
 ## Setting up the server
 1. With a fresh proxmox installation, go into `Datacenter -> Resource Mappings` and add a mapping for the HBA if you have one with the name `HBA` under `PCI Devices`. Also add your Zigbee USB stick if you have one under USB Devices, with the name `Zigbee`. If you do not have an HBA, you need to comment out that line in the file `Configuration/group_vars/homelab_proxmox/vars.yml`
@@ -270,26 +300,11 @@ control_node_root_password: THE_ROOT_PASSWORD_FOR_YOUR_ANSIBLE_CONTROL_NODE
 5. Go into the `Configuration/group_vars/homelab_proxmox/vars.yml` file and change the `enabled` attribute to `false` for the modules you do not want
 6. Run the proxmox setup playbook
 `ansible-playbook setup/proxmox-setup.yml`
-7. Start the VMs, and enter their IPs into the `Configuration/hosts.yml file`
+7. Start the VMs, and enter them into the `Configuration/hosts.yml` file. Use the names your local DNS gives them (for example `docker.local.com`) if you have one, otherwise their IPs. The IP of the Docker VM is shown under `Summary` in Proxmox once it has booted. Everything else (the SSH config, Homepage and Gatus) uses the names from this file, so if a name changes you only change it there
 
 ## Setting up the Docker VM
-1. Complete the debian setup through the GUI by selecting the VM in proxmox, and selecting Console. Use the settings below, if you want to can follow along with [this guide](https://www.youtube.com/watch?v=gGsgl0t8py0)
-  - Hostname: docker
-  - Domain name: docker.local
-  - Full name for the new user: docker
-  - Username for your account: docker
-  - Partitioning method: Guided - use entire disk and set up LVM
-  - Disk to partition: SCSI1 (sda)
-  - Partitioning scheme: All files in one partition
-  - Write the changes to disks and configure LVM: Yes
-  - Amount of volume group to use for guided partitioning: max
-  - Write the changes to disks: Yes
-  - Scan extra installation media: No
-  - Debian archive mirror: deb.debian.org
-  - HTTP proxy information: (blank)
-  - Participate in the package usage survey: No
-  - Software to install: SSH server, standard system utilities
-2. Create a vault file for the docker setup by running `ansible-vault create Configuration/group_vars/homelab_docker/vault` and enter the following (modifying the values according to your needs):
+The Docker VM is installed by cloud-init on its first boot, with the `vault_docker_ssh_username` user, the `vault_docker_ssh_password` password and the `vault_docker_root_password` root password from the vault, the SSH key of the controller, and the QEMU guest agent (see `setup/templates/docker-vm-user-data.yml.j2`).
+1. Create a vault file for the docker setup by running `ansible-vault create Configuration/group_vars/homelab_docker/vault` and enter the following (modifying the values according to your needs):
 ```yml
 ---
 configuration_repository_name: YOUR_CONFIGURATION_REPOSITORY_NAME
@@ -308,20 +323,33 @@ docker_nfs_mounts:
   - { src: '/some/nfs/mount', path: '/mnt/local/mount/path', opts: 'rw' }
   - { src: '/some/readonly/nfs/mount', path: '/mnt/readonly/mount', opts: 'ro' }
 ```
+The docker VM does not have `sudo`, so the playbooks use `su` to become root, as set by `ansible_become_method: su` in `Configuration/group_vars/homelab_docker/vars.yml`. The NFS mounts in `docker_nfs_mounts` are only set up if you set `docker_nfs_mounts_enabled: true` in that same file.
+
 Here, `docker_container_repositories` are all the repositories your docker containers will require, **except** static website repositories (they will be hosted with PHP, so they can either be static HTML or PHP projects). Those should be placed in `docker_static_website_repositories` instead. The docker setup script will clone all these repositories for you, that you may then reference in docker composes or playbooks
-3. Remove the placeholder `Configuration/group_vars/homelab_docker/vault.example` file
-4. Run the `setup/docker_setup.yml` playbook (note that you might have to manually SSH into the VM from the Ansible controller first to set the keys up, so Ansible can connect)
-5. Inside the project folders of the `Configuration/docker/` folder, create `.env.ENV_NAME_HERE.vault` files using `ansible-vault create Configuration/docker/PROJECT_NAME_HERE/.env.ENV_NAME_HERE.vault`, and enter the environment variables needed by the project in there. For example for the dev environment of the backend for the `FullStackWebApp` example, you would run `ansible-vault create Configuration/docker/FullStackWebApp/Backend/.env.dev.vault`
-6. Go to the Portainer instance at `https://DOCKER_VM_IP_HERE:9443` and create a password for the `admin` user
-7. Run the different deployment scripts for the projects, following the syntax `ansible-playbook deploy/STACK_NAME_HERE-deploy.yml --extra-vars env=ENV_NAME_HERE` where `ENV_NAME_HERE` is either `dev` or `prod`
+2. Remove the placeholder `Configuration/group_vars/homelab_docker/vault.example` file
+3. Run the docker setup playbook, which sets up SSH and git access, installs Docker and clones the repositories
+`ansible-playbook setup/docker-setup.yml`
+4. Inside the project folders of the `Configuration/docker/` folder, create `.env.ENV_NAME_HERE.vault` files using `ansible-vault create Configuration/docker/PROJECT_NAME_HERE/.env.ENV_NAME_HERE.vault`, and enter the environment variables needed by the project in there. For example for the dev environment of the backend for the `FullStackWebApp` example, you would run `ansible-vault create Configuration/docker/FullStackWebApp/Backend/.env.dev.vault`
+5. Deploy the infrastructure containers (Portainer, Homepage, Gatus and the Cloudflare tunnel)
+`ansible-playbook Configuration/deploy/infra-deploy.yml --extra-vars env=prod`
+6. Go to the Portainer instance at `https://DOCKER_VM_IP_HERE:9443` and create a password for the `admin` user. Portainer is deployed like any other container, so use it to look at your containers, but make changes in this repository
+7. Run the different deployment scripts for the projects, following the syntax `ansible-playbook Configuration/deploy/STACK_NAME_HERE-deploy.yml --extra-vars env=ENV_NAME_HERE` where `ENV_NAME_HERE` is either `dev` or `prod`
+
+### Showing Proxmox and TrueNAS on the dashboard
+Homepage always shows whether Proxmox and TrueNAS respond (`siteMonitor`). It can also show the VMs and CPU and memory usage of Proxmox, and the load, uptime and alerts of TrueNAS, when you give it read-only access:
+1. Create a read-only Proxmox API token with `ansible-playbook setup/dashboard-setup.yml` (also part of `setup/pre-proxmox-setup.yml`). Add the secret it shows to `Configuration/group_vars/homelab_docker/vault` as `vault_homepage_proxmox_token_secret`
+2. In TrueNAS, create an API key (`Credentials -> Users`, preferably for a user with the `Read-only Administrator` role) and add it to the same vault as `vault_homepage_truenas_api_key`. Set `homepage_truenas_widget_version` in `Configuration/group_vars/homelab_docker/vars.yml` to `2` if you run TrueNAS 25.04 or later
+3. Deploy the dashboard with `ansible-playbook Configuration/deploy/infra-deploy.yml --extra-vars env=prod --tags dashboard`
+
+The widgets are left out until their secret is in the vault.
 
 ### Setting up Cloudflare DDNS
 If you do not want to set up Cloudflare DDNS, you can skip this part.
-1. Copy the file located in `ConfigurationExample/Containers/Cloudflare_DDNS/config.example.json` and rename it, so it is located at `/Homelab/Configuration/Containers/Cloudflare_DDNS/config.json` on the docker VM
+1. Copy the file located in `ConfigurationExample/Containers/Cloudflare_DDNS/config.json`, so it is located at `/Homelab/Configuration/Containers/Cloudflare_DDNS/config.json` on the docker VM
 2. Replace the api token with one you generate, through `Cloudflare Dashboard -> My Profile -> API Tokens -> Create Token -> Edit zone DNS template, choose the correct zone from the dropdown and save`
 
 ### Setting up CrowdSec
-1. Go to the Proxmox shell and run the following: `curl -s https://packagecloud.io/install/repositories/crowdsec/crowdsec/script.deb.sh | os=debian dist=11 bash`
+1. Go to the Proxmox shell and run the following to add the CrowdSec repository: `curl -s https://install.crowdsec.net | sh`
 2. `apt update && apt upgrade`
 3. `apt install crowdsec`
 4. `apt install crowdsec-firewall-bouncer`
@@ -449,8 +477,9 @@ Configure your instance as you need and create the shares you need.
 ```yml
 ---
 controller_smb_mounts:
-  - { src: '//TRUENAS_SCALE_IP_HERE/TRUENAS_SCALE_MOUNT_PATH_HERE', path: 'CONTROLLER_MOUNT_PATH_HERE', opts: 'username=SMB_USERNAME_HERE,password=SMB_USERNAME_HERE,vers=3' }
+  - { src: '//TRUENAS_SCALE_IP_HERE/TRUENAS_SCALE_MOUNT_PATH_HERE', path: 'CONTROLLER_MOUNT_PATH_HERE', opts: 'vers=3', username: 'SMB_USERNAME_HERE', password: 'SMB_PASSWORD_HERE' }
 ```
+The username and password are stored in a credentials file that only root can read, instead of in plain text in `/etc/fstab`.
 4. Remove the placeholder `Configuration/group_vars/controller/vault.example` file
 5. Run the controller setup with `ansible-playbook setup/controller-setup.yml`
 
@@ -489,22 +518,42 @@ This is useful for development of this project, as it allows you to virtualize a
 
 2. Create a new VM in Proxmox, setting `CPU type` to `host` and assigning it the Proxmox ISO
 3. Start the VM, complete the Proxmox installation
-4. Enable ssh access by running `nano .ssh/authorized_keys` and adding the same SSH key as you used for the main server on a new line
+4. Enable ssh access by running `nano .ssh/authorized_keys` and adding the same SSH key as you used for the main server (the contents of `~/.ssh/id_ed25519.pub` on the Ansible controller) on a new line
 5. Connect to the proxbox instance by running `ssh root@PROXBOX_IP_HERE` and check that it works
 6. Go into the Homelab Proxmox UI (not the proxbox UI) and stop the VM, right click it and select Convert to template
 7. Rename the template to `proxbox-template`
 8. Right click the template, select `Clone`, give it a name and start the cloned container
 9. Edit the `Configuration/group_vars/homelab_proxmox/vars.yml` file, changing the settings as you wish. For the best setup, you should use the same configuration as for the homelab server itself, but you could decrease the resources such as RAM or disk space as this is only for testing. However, be careful with decreasing the disk space too much, you could run into issues where you run out of disk space, meaning you would have to recreate the VM to increase the disk space
-10. Now you can run the Ansible scripts for setting up the server, as long as you change `ansible.cfg` to use the `dev-hosts.yml` inventory file instead of `hosts.yml`. Before running Ansible scripts on the containers, you also need to manually SSH into them first to set up the fingerprints
+10. Now you can run the Ansible scripts for setting up the server, as long as you change `ansible.cfg` to use the `dev-hosts.yml` inventory file instead of `hosts.yml`
 
 ## Deployment
 Run the correct deployment scripts, depending on what you want to deploy. Adding tags means Ansible will skip any tasks without those specific tags, which allows you to deploy only a specific project.
 An example could be
-`ansible-playbook Configuration/deploy/web-deploy.yml --tags homer --extra-vars env=dev`
+`ansible-playbook Configuration/deploy/infra-deploy.yml --tags homepage --extra-vars env=prod`
 or, to deploy all `infra` projects to PROD,
 `ansible-playbook Configuration/deploy/infra-deploy.yml --extra-vars env=prod`
 
-Note that if using the `deploy-docker` or `deploy-static-web` roles to deploy, you can even use templating inside the docker compose files.
+Note that if using the `deploy-docker` or `deploy-static-web` roles to deploy, you can even use templating inside the docker compose files. In PROD, static websites are served from a copy of their repository in `/Deploy/Static-Websites/prod-PROJECT_NAME/www`, taken when deploying. The PHP processor mounts these folders as well, see `ConfigurationExample/docker/php/php.prod.yml`. The rendered compose files are placed in `/Deploy/compose` on the docker VM, named `PROJECT_NAME-ENV_NAME.yml`.
+
+### Deploying from a GUI
+Instead of typing the commands, you can start a small web GUI from WSL:
+```
+python3 tools/deploy_gui.py
+```
+and open `http://localhost:8765` in your browser (also from Windows). It asks for your GPG passphrase once at startup, so the vault password is available to the deployments.
+
+Choose one or more environments, the pipelines (the playbooks in `Configuration/deploy`), and per pipeline either all tags, only some tags (`--tags`), or all except some tags (`--skip-tags`). The GUI shows the `ansible-playbook` commands it will run before you start, and streams their output. It does not have any deployment logic of its own, and it reads everything from the files every time you open it:
+* the pipelines are the playbooks in `Configuration/deploy`
+* the tags are the tags in each playbook, listed with the tasks each of them runs. A task gets the tags of the blocks it is in as well, the same way Ansible applies them, so give a block only the tag of the whole project and the tasks in it their own tags
+* the environments are the `env` choices of the `deploy-docker` role, and the environments of a tag come from the `when` conditions on `env` of its tasks. Commands that would not deploy anything (for example a PROD-only tag in DEV) are left out
+
+It only listens on `127.0.0.1`, and only accepts requests from its own page.
+
+### Checking for drift
+To check that the containers on the docker VM match this repository, run
+`ansible-playbook deploy/drift-check.yml`
+
+It does not change anything, but reports containers that were created outside of these playbooks (for example with `docker run` or as a stack in Portainer), PROD containers that are missing or not running, and unhealthy containers. It fails if it finds anything, add `--extra-vars drift_check_fail=false` to only report.
 
 ## Creating database backups
 ### Creating a backup

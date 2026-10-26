@@ -1,28 +1,30 @@
 ---
-- name: Set paths
+- name: "{{ env }}-{{ project_name }} | Set paths"
   block:
-    - ansible.builtin.set_fact:
-        local_compose_path: '{{ local_repo_dir }}/Configuration/docker/{{ relative_compose_root }}/{{ compose_name }}.{{ env_name }}.yml'
-        remote_compose_directory: '{{ remote_repo_dir }}/Configuration/docker/{{ relative_project_root }}'
+    - name: "{{ env }}-{{ project_name }} | Set local and remote paths"
+      ansible.builtin.set_fact:
+        local_compose_path: "{{ compose_template_path | default(local_repo_dir ~ '/Configuration/docker/' ~ relative_compose_root ~ '/' ~ compose_name ~ '.' ~ env_name ~ '.yml') }}"
         local_env_directory: '{{ local_repo_dir }}/Configuration/docker/{{ relative_compose_root }}'
         remote_env_directory: '{{ remote_build_directory }}'
 
-    - ansible.builtin.set_fact:
-        remote_compose_path: '{{ remote_compose_directory }}/{{ compose_name }}.{{ env_name }}.yml'
+    # The rendered compose files are kept outside the Configuration repository on the server,
+    # so they never show up as local changes in its checkout
+    - name: "{{ env }}-{{ project_name }} | Set remote compose path"
+      ansible.builtin.set_fact:
+        remote_compose_path: '{{ remote_compose_directory }}/{{ project_name }}-{{ env_name }}.yml'
 
-- name: Create required folders
+- name: "{{ env }}-{{ project_name }} | Create required folders"
   become: true
-  become_method: su
   become_user: root
   ansible.builtin.file:
     path: '{{ item }}'
     state: directory
     owner: '{{ ansible_user }}'
     group: '{{ ansible_user }}'
-    mode: '777'
-  with_items: '{{ required_folders }}' 
+    mode: '0777'
+  with_items: '{{ required_folders }}'
 
-- name: Check if the project has any environment files
+- name: "{{ env }}-{{ project_name }} | Check if the project has any environment files"
   delegate_to: controller_host
   ansible.builtin.find:
     paths: '{{ local_env_directory }}'
@@ -32,7 +34,7 @@
       - 'environment.{{ env_name }}.*' # Used by Angular
   register: local_env_files_result
 
-- name: Check if the project has any development environment files
+- name: "{{ env }}-{{ project_name }} | Check if the project has any development environment files"
   delegate_to: controller_host
   ansible.builtin.find:
     paths: '{{ local_env_directory }}'
@@ -42,84 +44,85 @@
       - 'environment.dev.*' # Used by Angular
   register: local_dev_env_files_result
 
-- name: Get the environment file names
+- name: "{{ env }}-{{ project_name }} | Get the environment file names"
   ansible.builtin.set_fact:
     local_env_files: '{{ local_env_files_result.files | map(attribute="path") | map("basename") }}'
     local_dev_env_files: '{{ local_dev_env_files_result.files | map(attribute="path") | map("basename") }}'
 
-- name: Ensure compose directory exists
+- name: "{{ env }}-{{ project_name }} | Ensure compose directory exists"
   become: true
-  become_method: su
   become_user: root
   ansible.builtin.file:
     path: '{{ remote_compose_directory }}'
     state: directory
+    owner: '{{ ansible_user }}'
+    group: '{{ ansible_user }}'
+    mode: '0750'
 
-- name: Copy compose file
+# Rendered with Ansible templating, so the compose files can use variables such as the ports from `ports.yml`
+- name: "{{ env }}-{{ project_name }} | Copy compose file"
   become: true
-  become_method: su
   become_user: root
   ansible.builtin.template:
     src: '{{ local_compose_path }}'
     dest: '{{ remote_compose_path }}'
     owner: '{{ ansible_user }}'
     group: '{{ ansible_user }}'
-    mode: '0644'
+    mode: '0640'
 
-# Copy and unencrypt the environment files and place them in the correct place on the remote
-- name: Copy env file
+- name: "{{ env }}-{{ project_name }} | Deploy"
+  block:
+    # Copy and unencrypt the environment files and place them in the correct place on the remote
+    - name: "{{ env }}-{{ project_name }} | Copy env file"
+      become: true
+      become_user: root
+      ansible.builtin.copy:
+        src: '{{ local_env_directory }}/{{ item }}'
+        dest: '{{ remote_env_directory }}/{{ item | get_remote_env_filename(env_name, strip_env_file_name) }}'
+        owner: '{{ ansible_user }}'
+        group: '{{ ansible_user }}'
+        mode: '0600'
+      with_items: '{{ local_env_files }}'
+      no_log: true
+
+    - name: "{{ env }}-{{ project_name }} | Deploy the containers"
+      become: true
+      become_user: root
+      community.docker.docker_compose_v2:
+        project_src: '{{ remote_build_directory }}'
+        project_name: '{{ project_name }}-{{ env_name }}'
+        # Projects that are only pulled images (build: false) are never built, but always pull the latest image for their tag
+        build: "{{ build | ternary('always', 'never') }}"
+        pull: "{{ build | ternary('missing', 'always') }}"
+        state: 'present'
+        # Replaces the running containers, so they do not have to be stopped first
+        recreate: "always"
+        # Removes containers of services that are no longer in the compose file
+        remove_orphans: true
+        files:
+          - '{{ remote_compose_path }}'
+
+  always:
+    # Copy the dev env files to restore after other deployments, since that env file might be used by DEV
+    # This runs even if the deployment fails, so DEV never keeps another environment's env file
+    # Skipped when the folder belongs to this environment only (such as /Deploy/prod-NAME or /Repos/NAME/prod), which DEV never uses
+    - name: "{{ env }}-{{ project_name }} | Restore DEV env files"
+      become: true
+      become_user: root
+      ansible.builtin.copy:
+        src: '{{ local_env_directory }}/{{ item }}'
+        dest: '{{ remote_env_directory }}/{{ item | get_remote_env_filename("dev", strip_env_file_name) }}'
+        owner: '{{ ansible_user }}'
+        group: '{{ ansible_user }}'
+        mode: '0600'
+      with_items: '{{ local_dev_env_files }}'
+      when:
+        - env_name != 'dev'
+        - remote_env_directory is not search('(^|/)' ~ env_name ~ '(-[^/]*)?(/|$)')
+      no_log: true
+
+- name: "{{ env }}-{{ project_name }} | Remove unused images and volumes"
   become: true
-  become_method: su
-  become_user: root
-  ansible.builtin.copy:
-    src: '{{ local_env_directory }}/{{ item }}'
-    dest: '{{ remote_env_directory }}/{{ item | get_remote_env_filename(env_name, strip_env_file_name) }}'
-    owner: '{{ ansible_user }}'
-    group: '{{ ansible_user }}'
-    mode: '0644'
-  with_items: '{{ local_env_files }}'
-
-- name: 'Stop {{ env_name }}-{{ project_name }} container'
-  become: true
-  become_method: su
-  become_user: root
-  community.docker.docker_compose_v2:
-    project_src: '{{ remote_build_directory }}'
-    files:
-      - '{{ remote_compose_path }}'
-    state: 'absent'
-
-
-- name: 'Deploy {{ env_name }}-{{ project_name }} container'
-  become: true
-  become_method: su
-  become_user: root
-  community.docker.docker_compose_v2:
-    project_src: '{{ remote_build_directory }}'
-    project_name: '{{ project_name }}-{{ env_name }}'
-    build: 'always'
-    state: 'present'
-    recreate: "always"
-    files:
-      - '{{ remote_compose_path }}'
-
-# Copy the dev env files to restore after other deployments, since that env file might be used by DEV
-- name: Restore DEV env files
-  become: true
-  become_method: su
-  become_user: root
-  ansible.builtin.copy:
-    src: '{{ local_env_directory }}/{{ item }}'
-    dest: '{{ remote_env_directory }}/{{ item | get_remote_env_filename("dev", strip_env_file_name) }}'
-    owner: '{{ ansible_user }}'
-    group: '{{ ansible_user }}'
-    mode: '0644'
-  with_items: '{{ local_dev_env_files }}'
-  when: env_name != 'dev'
-
-- name: 'Remove unused images and volumes'
-  become: true
-  become_method: su
   become_user: root
   community.docker.docker_prune:
     images: true

@@ -1,0 +1,25 @@
+---
+extends: default
+
+ignore: |
+  Configuration/
+  .ansible/
+  # Compose files and templates that are rendered with Ansible templating, so they are not valid YAML before rendering
+  deploy/roles/deploy-static-web/files/
+  ConfigurationExample/docker/
+  *.j2
+
+rules:
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: false
+  document-start: disable
+  line-length: disable
+  truthy:
+    allowed-values: ['true', 'false', 'yes', 'no']
+    check-keys: false
+  braces:
+    max-spaces-inside: 1
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true

@@ -1,0 +1,13 @@
+---
+# The SSH key pair Ansible uses to connect to the servers, in the home folder of your user.
+# When running in WSL, the key pair of your Windows user (C:\Users\YOUR_USER\.ssh\id_ed25519) is the one authorized on the servers,
+# and `setup/ssh-setup.yml` copies it here, so the same key works in Windows (for example in VS Code) and in WSL
+controller_ssh_private_key_path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/id_ed25519"
+ansible_ssh_private_key_file: "{{ controller_ssh_private_key_path }}"
+
+# Other public keys to authorize on the servers, for example a key from another computer
+ssh_keys_extra_public_keys: []
+
+# The read-only Proxmox API token the dashboard (Homepage) uses to show the VMs and resource usage of Proxmox, as `USER@REALM!TOKEN_NAME`.
+# Created by `setup/dashboard-setup.yml`, which shows the secret to put in the vault of the docker VM as `vault_homepage_proxmox_token_secret`
+homepage_proxmox_token_id: "homepage@pve!homepage"

@@ -1,10 +1,10 @@
 ---
-- name: Deploy dev docker container
+- name: "{{ env }}-{{ project_name }} | Deploy dev"
   ansible.builtin.include_tasks:
     file: dev.yml
   when: env in ['dev']
 
-- name: Deploy prod docker container
+- name: "{{ env }}-{{ project_name }} | Deploy prod"
   ansible.builtin.include_tasks:
     file: prod.yml
   when: env in ['prod']

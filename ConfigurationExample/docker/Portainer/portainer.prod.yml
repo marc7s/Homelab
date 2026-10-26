@@ -1,0 +1,16 @@
+services:
+
+  prod-portainer:
+    image: portainer/portainer-ce:2.45.1
+    container_name: portainer
+    restart: always # Prod should restart automatically on VM startup
+    ports:
+      - 9443:9443
+    volumes:
+      - portainer_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    # No healthcheck: the image has no shell or HTTP client for Docker to run one with. Gatus checks Portainer instead
+
+volumes:
+  portainer_data:
+    name: portainer_data

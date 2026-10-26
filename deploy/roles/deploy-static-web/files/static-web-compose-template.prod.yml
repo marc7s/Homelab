@@ -1,27 +1,30 @@
 services:
 
   {{ env_name }}-{{ project_name }}:
-    build:
-      context: '{{ build_directory }}'
-      dockerfile: '{{ deploy_directory }}/ProdDockerfile'
+    image: {{ image_name }}
     container_name: {{ env_name }}-{{ project_name }}
     restart: 'always'
     ports:
       - {{ external_port }}:80
     volumes:
+      # A copy of the website taken when deploying, also mounted by the PHP processor
+      - type: bind
+        source: {{ release_directory }}
+        target: /var/www/html
+        read_only: true
       - type: bind
         source: {{ deploy_directory }}/nginx.{{ env_name }}.conf
         target: /etc/nginx/conf.d/default.conf
-      - web-static-{{ project_name }}-volume:/var/www/html
     networks:
       - web-static-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 networks:
   web-static-network:
     name: web-static-network
-    external: true
-
-volumes:
-  web-static-{{ project_name }}-volume:
-    name: web-static-{{ project_name }}-volume
     external: true

@@ -1,23 +1,23 @@
 ---
 - name: Set paths
   ansible.builtin.set_fact:
-    build_directory: '/Repos/Static-Websites/{{ relative_project_root }}'
+    source_directory: '/Repos/Static-Websites/{{ relative_project_root }}'
     deploy_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}'
-    compose_directory: '{{ local_repo_dir }}/Configuration/docker/static-web'
+    release_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/www'
     compose_name: '{{ project_name }}'
-    is_build_mode: '{{ env_name == "prod" }}'
+    static_web_compose_template: '{{ role_path }}/files/static-web-compose-template.{{ env_name }}.yml'
+    is_release_mode: '{{ env_name == "prod" }}'
 
 - name: Ensure Deploy directory exists
   become: true
-  become_method: su
   become_user: root
   ansible.builtin.file:
     path: '{{ deploy_directory }}'
     state: directory
+    mode: '0755'
 
 - name: Generate nginx config file
   become: true
-  become_method: su
   become_user: root
   ansible.builtin.template:
     src: 'files/nginx.{{ env_name }}.conf'
@@ -26,30 +26,28 @@
     group: docker
     mode: '0644'
 
-- name: Generate Dockerfile
+# In PROD, the website is served from a copy of the repository taken when deploying, so changes made while developing
+# do not affect PROD until it is deployed again. The copy is bind mounted into both the website container and the PHP processor,
+# so updating it does not require rebuilding or restarting any containers
+# rsync is used directly, since the synchronize module copies from the controller rather than between folders on the server
+- name: Copy the website to the release folder # noqa: command-instead-of-module
   become: true
-  become_method: su
   become_user: root
-  ansible.builtin.template:
-    src: 'files/static-web-dockerfile-template.{{ env_name }}.yml'
-    dest: '{{ deploy_directory }}/ProdDockerfile'
-    owner: docker
-    group: docker
-    mode: '0644'
-  when: is_build_mode
-
-- name: Generate compose file
-  delegate_to: localhost
-  ansible.builtin.template:
-    src: 'files/static-web-compose-template.{{ env_name }}.yml'
-    dest: '{{ compose_directory }}/{{ compose_name }}.{{ env_name }}.yml'
+  ansible.builtin.command:
+    cmd: rsync --archive --delete --exclude=.git --itemize-changes '{{ source_directory }}/' '{{ release_directory }}/'
+  register: static_web_release
+  changed_when: static_web_release.stdout | length > 0
+  when: is_release_mode
 
 - name: Deploy the container
-  import_role:
+  ansible.builtin.import_role:
     name: deploy-docker
   vars:
+    build: false
     remote_build_directory: '{{ deploy_directory }}'
     relative_project_root: ''
     relative_compose_root: static-web
+    # The compose template of this role is rendered directly by deploy-docker
+    compose_template_path: '{{ static_web_compose_template }}'
     project_name: '{{ project_name }}'
     compose_name: '{{ compose_name }}'

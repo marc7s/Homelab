@@ -1,0 +1,152 @@
+---
+# Note: the play using this role must have `gather_facts: false`, since the host key of the server has to be trusted before Ansible connects to it
+
+# --- The key pair ---
+
+- name: Find the home folder of the Windows user
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.shell:
+    cmd: grep -qi microsoft /proc/version && wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')"
+  register: ssh_keys_windows_home_result
+  changed_when: false
+  failed_when: false
+  when: ssh_keys_windows_home == 'auto'
+
+- name: Set the paths of the key pair
+  ansible.builtin.set_fact:
+    ssh_keys_windows_directory: "{{ (windows_home ~ '/.ssh') if windows_home | length > 0 else '' }}"
+    ssh_keys_known_hosts_path: "{{ ssh_keys_private_key_path | dirname }}/known_hosts"
+    # The key pair that is authorized on the servers: the one of the Windows user if there is one, otherwise the one in WSL
+    ssh_keys_source_private_key_path: "{{ (windows_home ~ '/.ssh/' ~ (ssh_keys_private_key_path | basename)) if windows_home | length > 0 else ssh_keys_private_key_path }}"
+  vars:
+    windows_home: >-
+      {{ (ssh_keys_windows_home_result.stdout | default('') if ssh_keys_windows_home_result.rc | default(1) == 0 else '')
+         if ssh_keys_windows_home == 'auto' else ssh_keys_windows_home }}
+
+- name: Create the SSH folders on the controller
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: directory
+    mode: '0700'
+  loop: "{{ [ssh_keys_private_key_path | dirname] + ([ssh_keys_windows_directory] if ssh_keys_windows_directory | length > 0 else []) }}"
+
+- name: Generate the key pair if it does not exist
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.command:
+    cmd: ssh-keygen -t ed25519 -N '' -C homelab-ansible -f '{{ ssh_keys_source_private_key_path }}'
+    creates: '{{ ssh_keys_source_private_key_path }}'
+
+# --- The host key of the server ---
+
+- name: Check if the host key of the server is trusted by the controller
+  delegate_to: localhost
+  ansible.builtin.command:
+    cmd: ssh-keygen -F '{{ ssh_keys_server_address }}' -f '{{ ssh_keys_known_hosts_path }}'
+  register: ssh_keys_known_host
+  changed_when: false
+  failed_when: ssh_keys_known_host.rc not in [0, 1]
+
+# Trust on first use, the same as accepting the fingerprint when connecting manually for the first time.
+# A host key that has changed (for example after reinstalling a server) is never replaced automatically,
+# remove it with `ssh-keygen -R HOST` once you have verified the new key
+- name: Trust the host key of the server
+  delegate_to: localhost
+  ansible.builtin.known_hosts:
+    path: '{{ ssh_keys_known_hosts_path }}'
+    name: '{{ ssh_keys_server_address }}'
+    key: "{{ lookup('ansible.builtin.pipe', 'ssh-keyscan -t ed25519 ' ~ ssh_keys_server_address ~ ' 2>/dev/null') }}"
+    state: present
+  when: ssh_keys_known_host.rc == 1
+
+# The same host key the controller trusts, so Windows (for example VS Code) does not ask to trust the server either
+- name: Read the trusted host key of the server
+  delegate_to: localhost
+  ansible.builtin.command:
+    cmd: ssh-keygen -F '{{ ssh_keys_server_address }}' -f '{{ ssh_keys_known_hosts_path }}'
+  register: ssh_keys_trusted_host
+  changed_when: false
+  when: ssh_keys_windows_directory | length > 0
+
+- name: Trust the host key of the server in Windows
+  delegate_to: localhost
+  throttle: 1 # The servers share the same file
+  ansible.builtin.known_hosts:
+    path: '{{ ssh_keys_windows_directory }}/known_hosts'
+    name: '{{ ssh_keys_server_address }}'
+    key: "{{ ssh_keys_server_address }} {{ item.split()[1:] | join(' ') }}"
+    state: present
+  loop: "{{ ssh_keys_trusted_host.stdout_lines | reject('match', '^#') | list }}"
+  loop_control:
+    label: "{{ item.split()[1] }}"
+  when: ssh_keys_windows_directory | length > 0
+
+# --- The server ---
+
+- name: Authorize the SSH keys
+  become: true
+  become_user: root
+  ansible.posix.authorized_key:
+    user: '{{ item }}'
+    key: "{{ ([lookup('ansible.builtin.file', ssh_keys_source_private_key_path ~ '.pub')] + ssh_keys_extra_public_keys) | join('\n') }}"
+    exclusive: '{{ ssh_keys_exclusive }}'
+    state: present
+  loop: '{{ ssh_keys_users | unique }}'
+
+- name: Add the server to the SSH config of the controller
+  delegate_to: localhost
+  throttle: 1 # The servers share the same file
+  ansible.builtin.blockinfile:
+    path: "{{ ssh_keys_private_key_path | dirname }}/config"
+    create: true
+    mode: '0600'
+    marker: '# {mark} ANSIBLE MANAGED BLOCK: {{ inventory_hostname }}'
+    block: |
+      Host {{ inventory_hostname }}
+      {% if ssh_keys_server_address != inventory_hostname %}
+        HostName {{ ssh_keys_server_address }}
+      {% endif %}
+        User {{ ssh_keys_config_user }}
+        IdentityFile {{ ssh_keys_private_key_path }}
+        IdentitiesOnly yes
+
+- name: Add the server to the SSH config of the Windows user
+  delegate_to: localhost
+  throttle: 1 # The servers share the same file
+  ansible.builtin.blockinfile:
+    path: "{{ ssh_keys_windows_directory }}/config"
+    create: true
+    mode: '0600'
+    marker: '# {mark} ANSIBLE MANAGED BLOCK: {{ inventory_hostname }}'
+    block: |
+      Host {{ inventory_hostname }}
+      {% if ssh_keys_server_address != inventory_hostname %}
+        HostName {{ ssh_keys_server_address }}
+      {% endif %}
+        User {{ ssh_keys_config_user }}
+        IdentityFile ~/.ssh/{{ ssh_keys_private_key_path | basename }}
+        IdentitiesOnly yes
+  when: ssh_keys_windows_directory | length > 0
+
+# --- The copy in WSL ---
+
+# Done last, so Ansible keeps connecting with the previous key until the key of the Windows user has been authorized.
+# The previous key is kept as a backup next to it
+- name: Copy the key pair of the Windows user to WSL
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.copy:
+    src: '{{ ssh_keys_source_private_key_path }}{{ item.suffix }}'
+    dest: '{{ ssh_keys_private_key_path }}{{ item.suffix }}'
+    mode: '{{ item.mode }}'
+    backup: true
+  diff: false
+  loop:
+    - { suffix: '', mode: '0600' }
+    - { suffix: '.pub', mode: '0644' }
+  loop_control:
+    label: '{{ ssh_keys_private_key_path }}{{ item.suffix }}'
+  when: ssh_keys_source_private_key_path != ssh_keys_private_key_path

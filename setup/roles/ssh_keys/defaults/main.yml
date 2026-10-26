@@ -1,0 +1,29 @@
+---
+# The key pair Ansible uses to connect to the servers. Generated if it does not exist.
+# When running in WSL, this is a copy of the key pair of your Windows user (see `ssh_keys_windows_home`)
+ssh_keys_private_key_path: "{{ controller_ssh_private_key_path | default(lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/id_ed25519') }}"
+
+# The home folder of your Windows user as seen from WSL, for example `/mnt/c/Users/YOUR_USER`.
+# When set, the key pair in its `.ssh` folder (generated there if it does not exist) is the one that is authorized on the servers, and it is copied to `ssh_keys_private_key_path`,
+# so the same key works in both Windows (for example in VS Code) and WSL. OpenSSH in WSL can not use the key on the Windows drive directly,
+# as files there have no Linux permissions. `auto` detects it when running in WSL, set it to '' to only use a key in WSL
+ssh_keys_windows_home: auto
+
+# The users on the server that the keys are authorized for
+ssh_keys_users:
+  - "{{ ansible_user }}"
+  - root
+
+# Other public keys to authorize for the same users, in addition to the controller key
+ssh_keys_extra_public_keys: []
+
+# Remove every other key from the authorized_keys of those users, so only the keys above can log in.
+# Do not enable it for Proxmox, where the authorized_keys of root also contains the keys Proxmox uses itself
+ssh_keys_exclusive: false
+
+# The user of the entry for the server in the SSH config of the controller (and of your Windows user). The entry is named after
+# the server in the inventory, so you can connect with for example `ssh docker.local.com`, and pick it as a host in VS Code Remote SSH
+ssh_keys_config_user: root
+
+# The address of the server. Read from hostvars, since `ansible_host` refers to the controller in tasks delegated to it
+ssh_keys_server_address: "{{ hostvars[inventory_hostname]['ansible_host'] | default(inventory_hostname) }}"

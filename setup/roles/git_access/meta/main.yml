@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: marc7s
+  description: Sets up git on a server to access GitHub with a token, without asking for credentials
+  license: MIT
+  min_ansible_version: '2.15'
+dependencies: []

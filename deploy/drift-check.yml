@@ -1,0 +1,86 @@
+---
+# Checks that the containers on the docker VM match the configuration in this repository. It does not change anything.
+# Run it with `ansible-playbook deploy/drift-check.yml`, add `--extra-vars drift_check_fail=false` to only report without failing.
+# Reports:
+#   - Containers not created by Docker Compose, for example with `docker run`
+#   - Compose projects that were not deployed by the deploy-docker role, for example stacks created in Portainer
+#   - Containers defined in the PROD compose files in `Configuration/docker` that do not exist
+#   - Containers that are not running, or are unhealthy
+- name: Check for configuration drift
+  hosts: homelab_docker
+  gather_facts: false
+  vars:
+    drift_check_fail: true
+    # Where the deploy-docker role places the rendered compose files
+    drift_check_compose_directory: /Deploy/compose
+    # PROD containers that are allowed to be missing or stopped
+    drift_check_ignored_containers: []
+  tasks:
+    - name: List the containers
+      become: true
+      become_user: root
+      community.docker.docker_host_info:
+        containers: true
+        containers_all: true
+        verbose_output: true
+      register: drift_check_docker
+
+    - name: Find the PROD compose files
+      delegate_to: localhost
+      ansible.builtin.find:
+        paths: '{{ local_repo_dir }}/Configuration/docker'
+        patterns: '*.prod.yml'
+        recurse: true
+      register: drift_check_compose_files
+
+    - name: Collect the expected containers
+      ansible.builtin.set_fact:
+        # Fixed container names in the PROD compose files. Names that are templated are skipped
+        drift_check_expected: >-
+          {{ (query('ansible.builtin.file', *(drift_check_compose_files.files | map(attribute='path')))
+              | join('\n')) | regex_findall('(?m)^\s*container_name:\s*["\']?([A-Za-z0-9_.-]+)["\']?\s*(?:#.*)?$')
+             | unique | sort }}
+
+    - name: Compare the containers with the configuration
+      ansible.builtin.set_fact:
+        drift_check_report: "{{ drift_check_report | default({'unmanaged': [], 'not_deployed': [], 'not_running': [], 'unhealthy': []}) | combine(drift_check_entry, list_merge='append') }}"
+      vars:
+        drift_check_name: "{{ item.Names | first | regex_replace('^/', '') }}"
+        drift_check_labels: "{{ item.Labels | default({}, true) }}"
+        drift_check_config_files: "{{ drift_check_labels['com.docker.compose.project.config_files'] | default('') }}"
+        drift_check_entry:
+          unmanaged: "{{ [drift_check_name] if 'com.docker.compose.project' not in drift_check_labels else [] }}"
+          not_deployed: >-
+            {{ [drift_check_name ~ ' (project ' ~ drift_check_labels['com.docker.compose.project'] ~ ', ' ~ drift_check_config_files ~ ')']
+               if 'com.docker.compose.project' in drift_check_labels and not drift_check_config_files.startswith(drift_check_compose_directory ~ '/') else [] }}
+          # Only PROD containers are expected to be running, DEV containers are started when needed
+          not_running: >-
+            {{ [drift_check_name ~ ' (' ~ item.Status ~ ')']
+               if item.State != 'running' and drift_check_name in drift_check_expected and drift_check_name not in drift_check_ignored_containers else [] }}
+          unhealthy: "{{ [drift_check_name] if '(unhealthy)' in item.Status else [] }}"
+      loop: '{{ drift_check_docker.containers }}'
+      loop_control:
+        label: "{{ item.Names | first }}"
+
+    - name: Find the missing containers
+      ansible.builtin.set_fact:
+        drift_check_missing: >-
+          {{ drift_check_expected
+             | difference(drift_check_docker.containers | map(attribute='Names') | map('first') | map('regex_replace', '^/', ''))
+             | difference(drift_check_ignored_containers) | sort }}
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "Containers not created by Docker Compose: {{ drift_check_report.unmanaged | default([]) }}"
+          - "Containers not deployed from this repository: {{ drift_check_report.not_deployed | default([]) }}"
+          - "Containers in the PROD compose files that do not exist: {{ drift_check_missing }}"
+          - "Containers that are not running: {{ drift_check_report.not_running | default([]) }}"
+          - "Containers that are unhealthy: {{ drift_check_report.unhealthy | default([]) }}"
+
+    - name: Fail if there is drift
+      ansible.builtin.fail:
+        msg: 'Drift detected, see the report above'
+      when:
+        - drift_check_fail | bool
+        - (drift_check_report.values() | flatten | length > 0) or (drift_check_missing | length > 0)

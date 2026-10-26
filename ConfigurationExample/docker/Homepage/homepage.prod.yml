@@ -1,0 +1,35 @@
+services:
+
+  prod-dashboard:
+    image: ghcr.io/gethomepage/homepage:v2.4.0
+    container_name: prod-dashboard
+    restart: always # Prod should restart automatically on VM startup
+    ports:
+      - "{{ PORTS.Dashboard }}:3000"
+    environment:
+      # The host:port combinations you open Homepage with in the browser, set in `group_vars/homelab_docker/vars.yml`
+      HOMEPAGE_ALLOWED_HOSTS: "{{ homepage_allowed_hosts }}"
+      LOG_TARGETS: stdout # Do not write log files into the config folder
+    volumes:
+      - /Deploy/prod-dashboard/config:/app/config # Rendered from `Containers/Homepage/*.j2` by the deployment
+      - /Deploy/prod-dashboard/icons:/app/public/icons:ro # Copied from `Containers/Homepage/icons` by the deployment
+    depends_on:
+      - prod-dashboard-docker-proxy
+    # The image has a built in healthcheck
+
+  # Read-only access to the Docker API, so Homepage can show container status without access to the Docker socket itself
+  prod-dashboard-docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    container_name: prod-dashboard-docker-proxy
+    restart: always
+    environment:
+      CONTAINERS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2375/_ping || exit 1"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s

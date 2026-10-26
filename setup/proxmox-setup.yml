@@ -8,7 +8,7 @@
       ansible.builtin.apt:
         force_apt_get: true
         update_cache: true
-    
+
     - name: Install dependencies
       ansible.builtin.apt:
         name: python3-proxmoxer
@@ -17,7 +17,7 @@
     - name: Create TrueNAS Scale VM
       vars:
         vmid: 100
-      community.general.proxmox_kvm:
+      community.proxmox.proxmox_kvm:
         vmid: "{{ vmid }}"
         api_user: "{{ vault_proxmox_username }}@pam"
         api_password: "{{ vault_proxmox_password }}"
@@ -37,7 +37,7 @@
         onboot: true
         autostart: true
         ide:
-          ide2: "local:iso/{{ modules.truenas_scale.iso_file_name }},media=cdrom,size=1713892K"
+          ide2: "local:iso/{{ modules.truenas_scale.iso_file_name }},media=cdrom" # Proxmox reads the size from the ISO
         # Only add the `hostpci` key if a HBA resource mapping name is provided
         hostpci: "{{ omit if modules.truenas_scale.hba_resource_mapping_name is not defined else {'hostpci0': 'mapping=' + modules.truenas_scale.hba_resource_mapping_name} }}"
         net:
@@ -54,41 +54,117 @@
         state: present
       when: modules.truenas_scale.enabled
 
+    # The docker VM is created from a Debian cloud image, which cloud-init sets up on the first boot (see `templates/docker-vm-user-data.yml.j2`),
+    # so no manual installation is needed. Nothing is changed for a docker VM that already exists
     - name: Create Docker VM
+      when: modules.docker.enabled
       vars:
         vmid: 110
-      community.general.proxmox_kvm:
-        vmid: "{{ vmid }}"
-        api_user: "{{ vault_proxmox_username }}@pam"
-        api_password: "{{ vault_proxmox_password }}"
-        api_host: "{{ api_host }}"
-        name: "{{ modules.docker.name }}"
-        node: "{{ node }}"
-        proxmox_default_behavior: compatibility
-        agent: true
-        bios: "{{ modules.docker.bios }}"
-        cpuunits: 100
-        efidisk0:
-          efitype: 4m
-          storage: "{{ docker_storage_name }}"
-          format: raw
-          pre_enrolled_keys: false
-        vga: std
-        tablet: true
-        onboot: true
-        autostart: true
-        ide:
-          ide2: "local:iso/{{ modules.docker.iso_file_name }},media=cdrom,size=1713892K"
-        net:
-          net0: "virtio,bridge={{ modules.docker.network_bridge }},firewall=1"
-        scsi:
-          scsi0: "{{ local_storage_name }}:{{ modules.docker.disk_size }},iothread=1"
-        cores: "{{ modules.docker.cores }}"
-        memory: "{{ modules.docker.memory }}"
-        cpu: "{{ modules.docker.cpu_type }}"
-        scsihw: "{{ modules.docker.scsi_controller }}"
-        machine: "{{ modules.docker.machine_type }}"
-        boot: "order={{ modules.docker.boot_order | join(';') }}"
+        cloud_image_directory: /var/lib/vz/template/cloud
+        cloud_image_path: "{{ cloud_image_directory }}/{{ modules.docker.cloud_image_url | basename }}"
+        snippet_storage: "{{ modules.docker.snippet_storage | default('local') }}"
+        snippet_file_name: docker-vm-user-data.yml
+      block:
+        - name: Create the cloud image folder
+          ansible.builtin.file:
+            path: "{{ cloud_image_directory }}"
+            state: directory
+            mode: '0755'
 
-        state: present
-      when: modules.docker.enabled
+        - name: Download the Debian cloud image
+          ansible.builtin.get_url:
+            url: "{{ modules.docker.cloud_image_url }}"
+            checksum: "{{ modules.docker.cloud_image_checksum }}"
+            dest: "{{ cloud_image_path }}"
+            mode: '0644'
+
+        - name: Get the snippet storage configuration
+          ansible.builtin.command:
+            cmd: pvesh get /storage/{{ snippet_storage }} --output-format json
+          register: snippet_storage_result
+          changed_when: false
+
+        # Cloud-init configuration files (snippets) can only be stored on a storage that allows the `snippets` content type
+        - name: Allow snippets on the snippet storage
+          ansible.builtin.command:
+            cmd: >-
+              pvesm set {{ snippet_storage }} --content
+              {{ ((snippet_storage_result.stdout | from_json).content.split(',') + ['snippets']) | join(',') }}
+          when: "'snippets' not in (snippet_storage_result.stdout | from_json).content.split(',')"
+          changed_when: true
+
+        - name: Create the snippets folder
+          ansible.builtin.file:
+            path: "{{ (snippet_storage_result.stdout | from_json).path }}/snippets"
+            state: directory
+            mode: '0755'
+
+        - name: Create the cloud-init configuration
+          ansible.builtin.template:
+            src: templates/docker-vm-user-data.yml.j2
+            dest: "{{ (snippet_storage_result.stdout | from_json).path }}/snippets/{{ snippet_file_name }}"
+            owner: root
+            group: root
+            mode: '0600' # Contains the password hashes
+          vars:
+            # Fixed per host, so the password hashes (and the file) only change when the passwords do
+            docker_vm_password_salt: "{{ (inventory_hostname | hash('sha1'))[:16] }}"
+
+        - name: Create the VM
+          community.proxmox.proxmox_kvm:
+            vmid: "{{ vmid }}"
+            api_user: "{{ vault_proxmox_username }}@pam"
+            api_password: "{{ vault_proxmox_password }}"
+            api_host: "{{ api_host }}"
+            name: "{{ modules.docker.name }}"
+            node: "{{ node }}"
+            proxmox_default_behavior: compatibility
+            agent: true
+            bios: "{{ modules.docker.bios }}"
+            cpuunits: 100
+            efidisk0:
+              efitype: 4m
+              storage: "{{ docker_storage_name }}"
+              format: raw
+              pre_enrolled_keys: false
+            # Cloud images use a serial console
+            serial:
+              serial0: socket
+            vga: serial0
+            tablet: true
+            onboot: true
+            autostart: true
+            ide:
+              ide2: "{{ docker_storage_name }}:cloudinit"
+            cicustom: "user={{ snippet_storage }}:snippets/{{ snippet_file_name }}"
+            ipconfig:
+              ipconfig0: ip=dhcp
+            net:
+              net0: "virtio,bridge={{ modules.docker.network_bridge }},firewall=1"
+            cores: "{{ modules.docker.cores }}"
+            memory: "{{ modules.docker.memory }}"
+            cpu: "{{ modules.docker.cpu_type }}"
+            scsihw: "{{ modules.docker.scsi_controller }}"
+            machine: "{{ modules.docker.machine_type }}"
+            boot: "order=scsi0"
+            state: present
+
+        - name: Get the VM configuration
+          ansible.builtin.command:
+            cmd: qm config {{ vmid }}
+          register: docker_vm_config
+          changed_when: false
+
+        # Only for a newly created VM, a VM that already has a disk is left untouched
+        - name: Import the cloud image as the disk of the VM
+          when: "'scsi0:' not in docker_vm_config.stdout"
+          block:
+            - name: Import the cloud image
+              ansible.builtin.command:
+                cmd: qm set {{ vmid }} --scsi0 {{ docker_storage_name }}:0,import-from={{ cloud_image_path }},iothread=1
+              changed_when: true
+
+            - name: Resize the disk
+              ansible.builtin.command:
+                cmd: qm resize {{ vmid }} scsi0 {{ modules.docker.disk_size }}G
+              changed_when: true

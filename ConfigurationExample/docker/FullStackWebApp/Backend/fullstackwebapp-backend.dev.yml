@@ -12,3 +12,10 @@ services:
     volumes:
       - /Repos/FullStackWebApp/Backend:/usr/app
       - /usr/app/node_modules # Create a volume for `node_modules` so node modules are not overwritten during build
+    healthcheck:
+      # Healthy as long as the server responds without a server error
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5001', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 30s

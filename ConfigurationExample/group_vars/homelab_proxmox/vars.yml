@@ -6,6 +6,10 @@ node: "homelabservername"
 # If you set up Proxmox with zfs, the default name is `local-zfs`, but if you only used one boot drive the default is `local-lvm`
 local_storage_name: "local-zfs"
 
+# Set the name of your storage pool for the Docker VM
+# If you do not have or want it on a separate storage pool, set it to the same value as `local_storage_name`
+docker_storage_name: "local-zfs"
+
 modules:
   truenas_scale:
     # Change this to false if you do not want a TrueNAS Scale VM
@@ -23,7 +27,7 @@ modules:
     iso_file_name: "TrueNAS-SCALE-22.12.3.3.iso"
     # Comment out the next line if you do not have an HBA
     hba_resource_mapping_name: "HBA"
-    boot_order: 
+    boot_order:
       - "scsi0"
       - "ide2"
 
@@ -39,7 +43,8 @@ modules:
     machine_type: q35
     network_bridge: vmbr0
     scsi_controller: virtio-scsi-single
-    iso_file_name: "debian-12.1.0-amd64-netinst.iso"
-    boot_order: 
-      - "scsi0"
-      - "ide2"
+    # The Debian cloud image the VM is created from, set up by cloud-init on the first boot
+    cloud_image_url: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+    cloud_image_checksum: "sha512:https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS"
+    # The Proxmox storage the cloud-init configuration is stored on, the `snippets` content type is enabled on it
+    snippet_storage: local

@@ -1,0 +1,68 @@
+# Gatus configuration, see https://github.com/TwiN/gatus
+{% set docker_host = gatus_docker_host | default(inventory_hostname) %}
+{% macro http(name, group, url, insecure=false) %}
+  - name: "{{ name }}"
+    group: "{{ group }}"
+    url: "{{ url }}"
+    interval: 1m
+{% if insecure %}
+    client:
+      insecure: true # Self-signed certificate
+{% endif %}
+    conditions:
+      - "[STATUS] < 500"
+      - "[RESPONSE_TIME] < 3000"
+    alerts:
+      - type: discord
+{%- endmacro %}
+{% macro tcp(name, group, host, port) %}
+  - name: "{{ name }}"
+    group: "{{ group }}"
+    url: "tcp://{{ host }}:{{ port }}"
+    interval: 1m
+    conditions:
+      - "[CONNECTED] == true"
+    alerts:
+      - type: discord
+{%- endmacro %}
+storage:
+  type: sqlite
+  path: /data/data.db
+
+ui:
+  title: Homelab health
+  header: Homelab health
+
+# Alerts are only sent if a Discord webhook is set as `vault_gatus_discord_webhook` in the vault, otherwise Gatus ignores them
+{% if vault_gatus_discord_webhook is defined %}
+alerting:
+  discord:
+    webhook-url: "{{ vault_gatus_discord_webhook }}"
+    default-alert:
+      failure-threshold: 3
+      success-threshold: 2
+      send-on-resolved: true
+{% endif %}
+
+endpoints:
+  # Infrastructure
+{% if groups['homelab_proxmox'] | default([]) | length > 0 %}
+{{ http('Proxmox', 'Infrastructure', 'https://' ~ groups['homelab_proxmox'][0] ~ ':8006', insecure=true) }}
+{% endif %}
+{% if groups['homelab_truenas'] | default([]) | length > 0 %}
+{{ http('TrueNAS Scale', 'Infrastructure', 'http://' ~ groups['homelab_truenas'][0]) }}
+{% endif %}
+{% if groups['homelab_home_assistant'] | default([]) | length > 0 %}
+{{ http('Home Assistant', 'Infrastructure', 'http://' ~ groups['homelab_home_assistant'][0] ~ ':8123') }}
+{% endif %}
+{{ http('Portainer', 'Infrastructure', 'https://' ~ docker_host ~ ':9443', insecure=true) }}
+{{ http('Homepage', 'Infrastructure', 'http://' ~ docker_host ~ ':' ~ PORTS.Dashboard) }}
+
+  # PROD applications (DEV containers are not monitored, as they are not meant to be running all the time)
+{{ http('FullStackWebApp frontend', 'FullStackWebApp', 'http://' ~ docker_host ~ ':' ~ PORTS.FullStackWebApp.Frontend.PROD) }}
+{{ http('FullStackWebApp backend', 'FullStackWebApp', 'http://' ~ docker_host ~ ':' ~ PORTS.FullStackWebApp.Backend.PROD) }}
+{{ tcp('FullStackWebApp database', 'FullStackWebApp', docker_host, PORTS.FullStackWebApp.Database.PROD) }}
+{{ http('Password Pusher', 'Applications', 'http://' ~ docker_host ~ ':' ~ PORTS.PasswordPusher) }}
+
+  # Public websites, which also verifies that the Cloudflare tunnel works
+{{ http('Public website', 'Public', 'https://your.domain.com') }}

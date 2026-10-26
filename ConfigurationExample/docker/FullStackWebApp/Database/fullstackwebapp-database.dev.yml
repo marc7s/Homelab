@@ -1,7 +1,7 @@
 services:
 
   dev-fullstackwebapp-database:
-    image: "mcr.microsoft.com/mssql/server:2022-latest"
+    image: "mcr.microsoft.com/mssql/server:2022-CU27-GDR1-ubuntu-22.04"
     container_name: dev-fullstackwebapp-database
     restart: 'no' # Dev environment does not need to be live all the time
     ports:
@@ -10,3 +10,10 @@ services:
       - /Deploy/dev-fullstackwebapp-database/.env # Used by the MS SQL image
     volumes:
       - /Deploy/dev-fullstackwebapp-database:/var/opt/mssql:Z # Create a volume to persistantly store DB data
+    healthcheck:
+      # Checks that SQL Server accepts connections, without needing the SA password
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/1433' || exit 1"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 1m

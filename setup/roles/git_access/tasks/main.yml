@@ -1,0 +1,46 @@
+---
+- name: Install git
+  become: true
+  become_user: root
+  ansible.builtin.package:
+    name: git
+    state: present
+
+- name: Look up the users
+  ansible.builtin.getent:
+    database: passwd
+
+# The token is stored in a file only the user can read, instead of in the remote URL of every repository
+- name: Store the GitHub token
+  become: true
+  become_user: root
+  ansible.builtin.copy:
+    dest: "{{ ansible_facts.getent_passwd[item][4] }}/.git-credentials"
+    content: "https://{{ git_access_username }}:{{ git_access_token }}@{{ git_access_host }}\n"
+    owner: '{{ item }}'
+    group: '{{ ansible_facts.getent_passwd[item][2] }}'
+    mode: '0600'
+  loop: '{{ git_access_users | unique }}'
+  no_log: true
+
+- name: Configure git
+  become: true
+  become_user: root
+  community.general.git_config:
+    name: '{{ item.1.key }}'
+    value: '{{ item.1.value }}'
+    scope: file
+    file: "{{ ansible_facts.getent_passwd[item.0][4] }}/.gitconfig"
+  loop: '{{ git_access_users | unique | product(git_access_config | dict2items) | list }}'
+  loop_control:
+    label: '{{ item.0 }}: {{ item.1.key }}'
+
+- name: Set the owner of the git configuration
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: "{{ ansible_facts.getent_passwd[item][4] }}/.gitconfig"
+    owner: '{{ item }}'
+    group: '{{ ansible_facts.getent_passwd[item][2] }}'
+    mode: '0644'
+  loop: '{{ git_access_users | unique }}'

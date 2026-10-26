@@ -1,0 +1,68 @@
+---
+# Creates a read-only Proxmox API token for the dashboard (Homepage), which shows the VMs, CPU and memory usage of Proxmox with it.
+# The token secret is only shown once, when the token is created. Put it in the vault of the docker VM as `vault_homepage_proxmox_token_secret`
+# and deploy the dashboard. If you lose it, remove the token (Datacenter > Permissions > API Tokens) and run this again for a new one.
+# Run it on its own with `ansible-playbook setup/dashboard-setup.yml`, it is also part of `setup/pre-proxmox-setup.yml` (run only this part with `--tags dashboard`)
+- name: Create the Proxmox API token for the dashboard
+  hosts: homelab_proxmox
+  become: true
+  become_user: root
+  gather_facts: false
+  vars:
+    # `USER@REALM!TOKEN_NAME`, set in `group_vars/all/vars.yml`. The user is a Proxmox user without a password, so it can not log in
+    dashboard_token_id: "{{ homepage_proxmox_token_id | default('homepage@pve!homepage') }}"
+    dashboard_token_user: "{{ dashboard_token_id.split('!') | first }}"
+    dashboard_token_name: "{{ dashboard_token_id.split('!') | last }}"
+  tasks:
+    - name: Get the Proxmox users
+      ansible.builtin.command: pveum user list --output-format json
+      register: dashboard_users
+      changed_when: false
+
+    - name: Create the dashboard user
+      ansible.builtin.command:
+        argv: [pveum, user, add, "{{ dashboard_token_user }}", --comment, Read-only access for the dashboard]
+      when: dashboard_token_user not in (dashboard_users.stdout | from_json | map(attribute='userid'))
+      changed_when: true
+
+    - name: Get the tokens of the dashboard user
+      ansible.builtin.command:
+        argv: [pveum, user, token, list, "{{ dashboard_token_user }}", --output-format, json]
+      register: dashboard_tokens
+      changed_when: false
+
+    # With privilege separation, the token gets the permissions that both the token and its user are given below, so it can never get more than read access
+    - name: Create the dashboard token
+      ansible.builtin.command:
+        argv: [pveum, user, token, add, "{{ dashboard_token_user }}", "{{ dashboard_token_name }}", --privsep, "1", --comment, Homepage, --output-format, json]
+      when: dashboard_token_name not in (dashboard_tokens.stdout | from_json | map(attribute='tokenid'))
+      register: dashboard_token
+      changed_when: true
+      no_log: true
+
+    - name: Get the permissions
+      ansible.builtin.command: pveum acl list --output-format json
+      register: dashboard_acl
+      changed_when: false
+
+    - name: Give the user and the token read-only access to everything
+      ansible.builtin.command:
+        argv: [pveum, acl, modify, /, "--{{ item.type }}s", "{{ item.ugid }}", --roles, PVEAuditor]
+      when: >-
+        dashboard_acl.stdout | from_json
+        | selectattr('path', 'equalto', '/') | selectattr('type', 'equalto', item.type) | selectattr('ugid', 'equalto', item.ugid)
+        | selectattr('roleid', 'equalto', 'PVEAuditor') | list | length == 0
+      changed_when: true
+      loop:
+        - { type: user, ugid: "{{ dashboard_token_user }}" }
+        - { type: token, ugid: "{{ dashboard_token_id }}" }
+      loop_control:
+        label: "{{ item.ugid }}"
+
+    - name: Show the token secret
+      ansible.builtin.debug:
+        msg:
+          - "Created the token {{ dashboard_token_id }}. Its secret is only shown now, add it to the vault of the docker VM (group_vars/homelab_docker/vault) as:"
+          - "vault_homepage_proxmox_token_secret: {{ (dashboard_token.stdout | from_json).value }}"
+          - "Then deploy the dashboard: ansible-playbook Configuration/deploy/infra-deploy.yml -e env=prod --tags dashboard"
+      when: dashboard_token is changed

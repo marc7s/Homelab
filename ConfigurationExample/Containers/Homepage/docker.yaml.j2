@@ -1,0 +1,6 @@
+---
+# Docker instances that Homepage reads container status from, see https://gethomepage.dev/configs/docker/
+# Homepage talks to Docker through a read-only socket proxy, so it can not change any containers
+docker-vm:
+  host: prod-dashboard-docker-proxy
+  port: 2375

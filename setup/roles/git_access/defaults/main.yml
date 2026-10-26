@@ -1,0 +1,18 @@
+---
+# The users on the server that should be able to use git with GitHub without being asked for credentials
+git_access_users:
+  - "{{ ansible_user }}"
+  - root
+
+# The GitHub account and token used for HTTPS access to the repositories. Create a fine-grained personal access token with
+# access to the repositories the servers need, and `Contents` permission (`Read-only`, or `Read and write` to push from the servers)
+git_access_host: github.com
+git_access_username: "{{ vault_github_username }}"
+git_access_token: "{{ vault_github_pat }}"
+
+# Global git configuration for those users
+git_access_config:
+  # Use the token stored in ~/.git-credentials
+  credential.helper: store
+  # If a repository pushed from Windows is cloned on Linux, the file permissions can differ, making git think that the files have changed
+  core.filemode: 'false'

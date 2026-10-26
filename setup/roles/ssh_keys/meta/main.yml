@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: marc7s
+  description: Sets up SSH key authentication from the Ansible controller to a server
+  license: MIT
+  min_ansible_version: '2.15'
+dependencies: []

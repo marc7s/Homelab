@@ -1,0 +1,84 @@
+---
+# Services, see https://gethomepage.dev/configs/services/
+# Setting `server` and `container` shows the status and health of that container, as long as it runs on the docker VM
+# `siteMonitor` shows whether a server responds, and how fast. The Proxmox and TrueNAS widgets are only added when their secret is in the vault, see the README
+# Icons: https://gethomepage.dev/configs/services/#icons, either a name from dashboard-icons, an `mdi-` icon or `/icons/FILE_NAME_HERE` for your own icons
+{% set docker_host = homepage_docker_host | default(inventory_hostname) %}
+- Infrastructure:
+{% if groups['homelab_proxmox'] | default([]) | length > 0 %}
+    - Proxmox:
+        icon: proxmox.png
+        description: Virtual Environment
+        href: https://{{ groups['homelab_proxmox'][0] }}:8006/
+        siteMonitor: https://{{ groups['homelab_proxmox'][0] }}:8006/
+{% if vault_homepage_proxmox_token_secret is defined %}
+        widget:
+          type: proxmox
+          url: https://{{ groups['homelab_proxmox'][0] }}:8006
+          username: {{ homepage_proxmox_token_id | to_json }}
+          password: {{ vault_homepage_proxmox_token_secret | to_json }}
+{% endif %}
+{% endif %}
+{% if groups['homelab_truenas'] | default([]) | length > 0 %}
+    - TrueNAS Scale:
+        icon: truenas-scale.png
+        description: Storage
+        href: http://{{ groups['homelab_truenas'][0] }}/
+        siteMonitor: http://{{ groups['homelab_truenas'][0] }}/
+{% if vault_homepage_truenas_api_key is defined %}
+        widget:
+          type: truenas
+          url: http://{{ groups['homelab_truenas'][0] }}
+          version: {{ homepage_truenas_widget_version | default(1) }}
+          key: {{ vault_homepage_truenas_api_key | to_json }}
+          enablePools: true
+{% endif %}
+{% endif %}
+{% if groups['homelab_home_assistant'] | default([]) | length > 0 %}
+    - Home Assistant:
+        icon: home-assistant.png
+        description: Smart Home
+        href: http://{{ groups['homelab_home_assistant'][0] }}:8123/
+{% endif %}
+    - Portainer:
+        icon: portainer.png
+        description: Docker Manager
+        href: https://{{ docker_host }}:9443/
+        server: docker-vm
+        container: portainer
+    - Gatus:
+        icon: gatus.png
+        description: Health checks
+        href: http://{{ docker_host }}:{{ PORTS.Gatus }}/
+        server: docker-vm
+        container: prod-gatus
+        widget:
+          type: gatus
+          url: http://{{ docker_host }}:{{ PORTS.Gatus }}
+
+- PROD:
+    - FullStackWebApp:
+        icon: mdi-web
+        href: http://{{ docker_host }}:{{ PORTS.FullStackWebApp.Frontend.PROD }}/
+        server: docker-vm
+        container: prod-fullstackwebapp-frontend
+    - FullStackWebApp backend:
+        icon: mdi-api
+        server: docker-vm
+        container: prod-fullstackwebapp-backend
+    - FullStackWebApp database:
+        icon: mdi-database
+        server: docker-vm
+        container: prod-fullstackwebapp-database
+    - Password Pusher:
+        icon: mdi-key-chain
+        href: http://{{ docker_host }}:{{ PORTS.PasswordPusher }}/
+        server: docker-vm
+        container: prod-passwordpusher
+
+- DEV:
+    - FullStackWebApp:
+        icon: mdi-web
+        href: http://{{ docker_host }}:{{ PORTS.FullStackWebApp.Frontend.DEV }}/
+        server: docker-vm
+        container: dev-fullstackwebapp-frontend

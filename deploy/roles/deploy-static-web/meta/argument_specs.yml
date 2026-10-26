@@ -6,9 +6,29 @@ argument_specs:
       relative_project_root:
         type: "path"
         required: true
-        description: "The relative path to the project root for this docker container, relative to the remote_repo_dir folder"
+        description: "The folder of the website inside /Repos/Static-Websites, which is also its folder inside /var/www/html in the PHP processor"
 
       project_name:
         type: "str"
         required: true
-        description: "The name of the container"
+        description: "The name of the container. In PROD, the website is served from /Deploy/Static-Websites/prod-PROJECT_NAME/www, which the PHP processor needs to mount as well"
+
+      image_name:
+        type: "str"
+        required: true
+        description: "The nginx image to serve the website with"
+
+      external_port:
+        type: "int"
+        required: true
+        description: "The port on the docker VM that the website is served on"
+
+      php_processor_name:
+        type: "str"
+        required: true
+        description: "The container name of the PHP processor, e.g. `prod-php`"
+
+      php_processor_port:
+        type: "int"
+        required: true
+        description: "The port of the PHP processor"

@@ -1,0 +1,17 @@
+---
+profile: basic
+
+exclude_paths:
+  - Configuration/
+  - .ansible/
+  - deploy/roles/deploy-static-web/files/
+  - ConfigurationExample/docker/
+  - ConfigurationExample/Containers/
+  - deploy/roles/*/tests/
+  - setup/roles/*/tests/
+  - .github/
+
+skip_list:
+  - role-name # The roles are referenced by name from the Configuration repository, so they keep their names
+  - var-naming[pattern] # `PORTS` is upper case by convention in the ports file
+  - name[template] # Role tasks start with the project they deploy, so it is visible in the output (e.g. `deploy-docker : prod-passwordpusher | Copy compose file`)

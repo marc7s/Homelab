@@ -2,18 +2,106 @@
 - name: Deploy infrastructure applications
   hosts: homelab_docker
   tasks:
-    - name: Deploy Homer
+    - name: Deploy Portainer
       tags:
-        - homer
-      import_role:
+        - portainer
+      when: env | default('') == 'prod' # Portainer is only needed once, so only create a production container
+      ansible.builtin.import_role:
         name: deploy-docker
       vars:
-        relative_project_root: Homer
-        relative_compose_root: Homer
-        remote_build_directory: '{{ remote_repo_dir }}/Configuration/Containers/Homer'
-        project_name: 'homer'
-        compose_name: 'homer'
-      when: env | default('') == 'dev' # No need for a production Homer container, so only create a dev container
+        build: false
+        relative_project_root: Portainer
+        remote_build_directory: /Deploy/prod-portainer
+        project_name: 'portainer'
+        compose_name: 'portainer'
+        required_folders:
+          - /Deploy/prod-portainer
+
+    - name: Deploy Homepage
+      tags:
+        - homepage
+        - dashboard
+      when: env | default('') == 'prod' # The dashboard is only needed once, so only create a production container
+      block:
+        - name: Create Homepage folders
+          become: true
+          become_user: root
+          ansible.builtin.file:
+            path: '{{ item }}'
+            state: directory
+            owner: '{{ ansible_user }}'
+            group: '{{ ansible_user }}'
+            mode: '0755'
+          loop:
+            - /Deploy/prod-dashboard/config
+            - /Deploy/prod-dashboard/icons
+
+        - name: Render Homepage config
+          become: true
+          become_user: root
+          ansible.builtin.template:
+            src: '{{ item }}'
+            dest: '/Deploy/prod-dashboard/config/{{ item | basename | splitext | first }}'
+            owner: '{{ ansible_user }}'
+            group: '{{ ansible_user }}'
+            mode: '0600' # Can contain the API keys of the widgets. Homepage runs as root, so it can still read them
+          diff: false # Do not print the API keys with --diff
+          with_fileglob: '{{ local_repo_dir }}/Configuration/Containers/Homepage/*.j2'
+
+        - name: Copy Homepage icons
+          become: true
+          become_user: root
+          ansible.builtin.copy:
+            src: '{{ local_repo_dir }}/Configuration/Containers/Homepage/icons/'
+            dest: /Deploy/prod-dashboard/icons/
+            owner: '{{ ansible_user }}'
+            group: '{{ ansible_user }}'
+            mode: '0644'
+
+        - name: Deploy Homepage container
+          ansible.builtin.import_role:
+            name: deploy-docker
+          vars:
+            build: false
+            relative_project_root: Homepage
+            remote_build_directory: /Deploy/prod-dashboard
+            project_name: 'dashboard' # Not 'homepage', which is used by the Homepage static website
+            compose_name: 'homepage'
+
+    - name: Deploy Gatus
+      tags:
+        - gatus
+        - monitoring
+      when: env | default('') == 'prod' # Only PROD is monitored, so only create a production container
+      block:
+        - name: Create Gatus config folder
+          become: true
+          become_user: root
+          ansible.builtin.file:
+            path: /Deploy/prod-gatus/config
+            state: directory
+            mode: '0755'
+
+        - name: Render Gatus config
+          become: true
+          become_user: root
+          ansible.builtin.template:
+            src: '{{ local_repo_dir }}/Configuration/Containers/Gatus/config.yaml.j2'
+            dest: /Deploy/prod-gatus/config/config.yaml
+            owner: root
+            group: root
+            mode: '0600' # Can contain the alerting webhook
+          no_log: true
+
+        - name: Deploy Gatus container
+          ansible.builtin.import_role:
+            name: deploy-docker
+          vars:
+            build: false
+            relative_project_root: Gatus
+            remote_build_directory: /Deploy/prod-gatus
+            project_name: 'gatus'
+            compose_name: 'gatus'
 
     - name: Deploy Cloudflared Tunnel
       tags:

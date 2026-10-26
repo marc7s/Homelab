@@ -18,6 +18,18 @@ argument_specs:
         type: "path"
         required: false
         default: '/Repos/{{ relative_project_root }}'
+        description: "The project directory on the remote, where the environment files are placed and relative paths in the compose file are resolved from"
+
+      remote_compose_directory:
+        type: "path"
+        required: false
+        default: '/Deploy/compose'
+        description: "The folder on the remote that the rendered compose files are placed in, as `PROJECT_NAME-ENV_NAME.yml`"
+
+      compose_template_path:
+        type: "path"
+        required: false
+        description: "The local path to the compose file template, if it is not the default `.../Configuration/docker/RELATIVE_COMPOSE_ROOT/COMPOSE_NAME.ENV_NAME.yml`"
 
       project_name:
         type: "str"
@@ -34,7 +46,7 @@ argument_specs:
         required: true
         choices: ['dev', 'prod']
         description: "The environment to deploy"
-      
+
       strip_env_file_name:
         type: "bool"
         required: false
@@ -45,7 +57,7 @@ argument_specs:
         type: "bool"
         required: false
         default: true
-        description: "Whether the docker image needs to be built, or not (such as when it is pulled from Dockerhub)"
+        description: "Whether the docker image needs to be built, or not (such as when it is pulled from Dockerhub). When false, the images are never built but always pulled, so the latest image for each tag is used"
 
       required_folders:
         type: "list"

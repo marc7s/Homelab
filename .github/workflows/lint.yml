@@ -1,0 +1,33 @@
+---
+name: Lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install linters and Ansible collections and roles
+        run: |
+          pip install yamllint==1.38.0 ansible-lint==26.8.0
+          ansible-galaxy install -r requirements.yml
+
+      - name: Check that vault files are encrypted
+        run: git ls-files -z | grep -zE '(^|/)(vault|[^/]*\.vault)$' | grep -zv '^ConfigurationExample/' | xargs -0 -r scripts/check-vault-encrypted.sh
+
+      - name: yamllint
+        run: yamllint .
+
+      - name: ansible-lint
+        # The vault password comes from `pass` locally, which is not available here. Nothing is decrypted, as `Configuration/` is not in this repository
+        run: |
+          printf '#!/bin/sh\necho ci\n' > "$RUNNER_TEMP/vault_pass.sh" && chmod +x "$RUNNER_TEMP/vault_pass.sh"
+          ANSIBLE_VAULT_PASSWORD_FILE="$RUNNER_TEMP/vault_pass.sh" ansible-lint
