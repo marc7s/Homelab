@@ -320,10 +320,10 @@ docker_static_website_repositories:
   - ...
 
 docker_nfs_mounts:
-  - { src: '/some/nfs/mount', path: '/mnt/local/mount/path', opts: 'rw' }
-  - { src: '/some/readonly/nfs/mount', path: '/mnt/readonly/mount', opts: 'ro' }
+  - { src: 'NAS_IP_HERE:/mnt/pool/dataset', path: '/mnt/local/mount/path', opts: 'rw' }
+  - { src: 'NAS_IP_HERE:/mnt/pool/readonly-dataset', path: '/mnt/readonly/mount', opts: 'ro' }
 ```
-The docker VM does not have `sudo`, so the playbooks use `su` to become root, as set by `ansible_become_method: su` in `Configuration/group_vars/homelab_docker/vars.yml`. The NFS mounts in `docker_nfs_mounts` are only set up if you set `docker_nfs_mounts_enabled: true` in that same file.
+The docker VM does not have `sudo`, so the playbooks use `su` to become root, as set by `ansible_become_method: su` in `Configuration/group_vars/homelab_docker/vars.yml`. The NFS mounts in `docker_nfs_mounts` are only set up if you set `docker_nfs_mounts_enabled: true` in that same file. The `src` of each mount is `NFS_SERVER_IP:/exported/path`, where the path must match the export on the NFS server exactly, and the docker VM must be allowed to access the share (in TrueNAS, its IP or subnet must be in the share's Networks/Hosts, or both must be empty).
 
 Here, `docker_container_repositories` are all the repositories your docker containers will require, **except** static website repositories (they will be hosted with PHP, so they can either be static HTML or PHP projects). Those should be placed in `docker_static_website_repositories` instead. The docker setup script will clone all these repositories for you, that you may then reference in docker composes or playbooks
 2. Remove the placeholder `Configuration/group_vars/homelab_docker/vault.example` file
