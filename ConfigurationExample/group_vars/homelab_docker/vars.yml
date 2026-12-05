@@ -13,3 +13,12 @@ ssh_keys_exclusive: false
 # The API of TrueNAS the dashboard (Homepage) reads with the key in `vault_homepage_truenas_api_key`:
 # 1 for the REST API of TrueNAS before 26.04, 2 for the websocket API of TrueNAS 25.04 and later
 homepage_truenas_widget_version: 2
+
+# Written to /etc/docker/daemon.json by the geerlingguy.docker role in `setup/docker-setup.yml`, which restarts Docker when it changes.
+# Docker gives new networks subnets from 172.17.0.0/16 to 172.31.0.0/16 and then from 192.168.0.0/16 by default,
+# which can clash with LAN subnets so the VM sends that traffic into a Docker bridge instead. Use a range that is not on your LAN.
+# Networks that already exist keep their subnets, so recreate them (`docker compose down` and deploy again) after changing this
+docker_daemon_options:
+  default-address-pools:
+    - base: 10.200.0.0/16
+      size: 24
