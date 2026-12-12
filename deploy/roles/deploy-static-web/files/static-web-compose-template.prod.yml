@@ -4,10 +4,16 @@ services:
     image: {{ image_name }}
     container_name: {{ env_name }}-{{ project_name }}
     restart: 'always'
+{% if prod_network | default('') %}
+    # Only reachable from the other containers on this network, such as the Cloudflare tunnel, which reaches it as `{{ env_name }}-{{ project_name }}:80`
+    networks:
+      - {{ prod_network }}
+{% else %}
     ports:
       - {{ external_port }}:80
+{% endif %}
     volumes:
-      # A copy of the website taken when deploying, also mounted by the PHP processor
+      # A copy of the website taken (and its PHP pages rendered) when deploying
       - type: bind
         source: {{ release_directory }}
         target: /var/www/html
@@ -15,16 +21,32 @@ services:
       - type: bind
         source: {{ deploy_directory }}/nginx.{{ env_name }}.conf
         target: /etc/nginx/conf.d/default.conf
-    networks:
-      - web-static-network
+    # Public through the Cloudflare tunnel, so the container gets as few rights as possible: a read-only file system,
+    # only the capabilities nginx needs to start (binding port 80 and switching the workers to the nginx user) and no privilege escalation
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /run
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"]
       interval: 1m
       timeout: 5s
       retries: 3
       start_period: 10s
+{% if prod_network | default('') %}
 
 networks:
-  web-static-network:
-    name: web-static-network
-    external: true
+  {{ prod_network }}:
+    external: true # Created by `setup/docker-setup.yml`, see `docker_isolated_networks`
+{% endif %}

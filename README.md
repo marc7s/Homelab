@@ -348,6 +348,13 @@ If you do not want to set up Cloudflare DDNS, you can skip this part.
 1. Copy the file located in `ConfigurationExample/Containers/Cloudflare_DDNS/config.json`, so it is located at `/Homelab/Configuration/Containers/Cloudflare_DDNS/config.json` on the docker VM
 2. Replace the api token with one you generate, through `Cloudflare Dashboard -> My Profile -> API Tokens -> Create Token -> Edit zone DNS template, choose the correct zone from the dropdown and save`
 
+### Nightly maintenance of the public containers
+The docker setup playbook installs a timer (the `docker_maintenance` role) that runs every night at 04:00 for the containers that are public through the Cloudflare tunnel, listed in `docker_maintenance_projects` in `Configuration/group_vars/homelab_docker/vars.yml`:
+1. It applies patch updates: the compose files use minor version tags (such as `nginx:1.30-trixie`), so it pulls the images again and recreates the containers whose image changed. Those are down for a few seconds. Built images and images pinned to a full version are left alone
+2. It scans the images with Trivy, and sends the HIGH and CRITICAL vulnerabilities that have a fix to the Discord webhook in `vault_gatus_discord_webhook`. These are the ones the patch updates could not fix, so they need a newer minor or major version (tested in DEV first), or a redeploy for the self-built images
+
+Nothing is sent when everything is fine. Install or update it with `ansible-playbook setup/docker-setup.yml --tags docker-maintenance`, see what it would do with `python3 /usr/local/lib/docker-maintenance/docker-maintenance.py --dry-run` on the docker VM, and see the last runs with `journalctl -u docker-maintenance`.
+
 ### Setting up CrowdSec
 1. Go to the Proxmox shell and run the following to add the CrowdSec repository: `curl -s https://install.crowdsec.net | sh`
 2. `apt update && apt upgrade`
@@ -533,7 +540,7 @@ An example could be
 or, to deploy all `infra` projects to PROD,
 `ansible-playbook Configuration/deploy/infra-deploy.yml --extra-vars env=prod`
 
-Note that if using the `deploy-docker` or `deploy-static-web` roles to deploy, you can even use templating inside the docker compose files. In PROD, static websites are served from a copy of their repository in `/Deploy/Static-Websites/prod-PROJECT_NAME/www`, taken when deploying. The PHP processor mounts these folders as well, see `ConfigurationExample/docker/php/php.prod.yml`. The rendered compose files are placed in `/Deploy/compose` on the docker VM, named `PROJECT_NAME-ENV_NAME.yml`.
+Note that if using the `deploy-docker` or `deploy-static-web` roles to deploy, you can even use templating inside the docker compose files. In PROD, static websites are served from a copy of their repository in `/Deploy/Static-Websites/prod-PROJECT_NAME/www`, taken when deploying, with their PHP pages rendered to static files so no PHP runs in PROD (the PHP processor is only used in DEV). The rendered compose files are placed in `/Deploy/compose` on the docker VM, named `PROJECT_NAME-ENV_NAME.yml`.
 
 ### Deploying from a GUI
 Instead of typing the commands, you can start a small web GUI from WSL:

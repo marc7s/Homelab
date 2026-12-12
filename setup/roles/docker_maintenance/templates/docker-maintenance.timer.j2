@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Nightly patch updates and vulnerability scan of the public containers
+
+[Timer]
+OnCalendar={{ docker_maintenance_schedule }}
+# Runs at the next boot if the VM was off at the scheduled time
+Persistent=true
+
+[Install]
+WantedBy=timers.target

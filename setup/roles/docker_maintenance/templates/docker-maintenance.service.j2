@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Patch updates and vulnerability scan of the public containers
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/docker-maintenance/docker-maintenance.py

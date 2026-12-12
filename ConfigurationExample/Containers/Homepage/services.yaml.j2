@@ -72,7 +72,7 @@
         container: prod-fullstackwebapp-database
     - Password Pusher:
         icon: mdi-key-chain
-        href: http://{{ docker_host }}:{{ PORTS.PasswordPusher }}/
+        href: https://pass.your.domain.com # Only reachable through the Cloudflare tunnel
         server: docker-vm
         container: prod-passwordpusher
 

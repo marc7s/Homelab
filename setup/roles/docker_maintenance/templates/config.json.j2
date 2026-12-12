@@ -1,0 +1,6 @@
+{{ {
+  'projects': docker_maintenance_projects,
+  'trivy_image': docker_maintenance_trivy_image,
+  'severities': docker_maintenance_severities,
+  'discord_webhook': docker_maintenance_discord_webhook,
+} | to_nice_json }}

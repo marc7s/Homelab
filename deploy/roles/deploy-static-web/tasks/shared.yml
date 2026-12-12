@@ -4,6 +4,8 @@
     source_directory: '/Repos/Static-Websites/{{ relative_project_root }}'
     deploy_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}'
     release_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/www'
+    render_source_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/src'
+    rendered_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/rendered'
     compose_name: '{{ project_name }}'
     static_web_compose_template: '{{ role_path }}/files/static-web-compose-template.{{ env_name }}.yml'
     is_release_mode: '{{ env_name == "prod" }}'
@@ -27,17 +29,58 @@
     mode: '0644'
 
 # In PROD, the website is served from a copy of the repository taken when deploying, so changes made while developing
-# do not affect PROD until it is deployed again. The copy is bind mounted into both the website container and the PHP processor,
-# so updating it does not require rebuilding or restarting any containers
+# do not affect PROD until it is deployed again. The PHP pages are rendered to static files when deploying, so no PHP runs in PROD:
+#   1. The repository is copied to the source folder, which is not served
+#   2. A throwaway PHP container without network access renders it to the rendered folder (see `files/render-php.sh`)
+#   3. The rendered website is copied to the release folder, which is bind mounted into the website container,
+#      so updating it does not require rebuilding or restarting the container
 # rsync is used directly, since the synchronize module copies from the controller rather than between folders on the server
-- name: Copy the website to the release folder # noqa: command-instead-of-module
+- name: Render the PHP pages
+  when: is_release_mode
   become: true
   become_user: root
-  ansible.builtin.command:
-    cmd: rsync --archive --delete --exclude=.git --itemize-changes '{{ source_directory }}/' '{{ release_directory }}/'
-  register: static_web_release
-  changed_when: static_web_release.stdout | length > 0
-  when: is_release_mode
+  block:
+    - name: Copy the website to the source folder # noqa: command-instead-of-module
+      ansible.builtin.command:
+        cmd: rsync --archive --delete --exclude=.git '{{ source_directory }}/' '{{ render_source_directory }}/'
+      changed_when: false # Only an intermediate step, the release folder shows whether the website changed
+
+    - name: Create the rendered folder
+      ansible.builtin.file:
+        path: '{{ rendered_directory }}'
+        state: directory
+        mode: '0755'
+
+    - name: Copy the render script
+      ansible.builtin.copy:
+        src: render-php.sh
+        dest: '{{ deploy_directory }}/render-php.sh'
+        mode: '0644'
+
+    - name: Render the website
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --pull=always # Minor version tags, so this gets the patches
+          - --network=none
+          - --cap-drop=ALL
+          - --security-opt=no-new-privileges:true
+          - '--volume={{ render_source_directory }}:/src:ro'
+          - '--volume={{ rendered_directory }}:/out'
+          - '--volume={{ deploy_directory }}/render-php.sh:/render-php.sh:ro'
+          - '{{ php_render_image }}'
+          - bash
+          - /render-php.sh
+      changed_when: false # Only an intermediate step, the release folder shows whether the website changed
+
+    # Compares the contents rather than the timestamps, since every rendering writes new files
+    - name: Copy the rendered website to the release folder # noqa: command-instead-of-module
+      ansible.builtin.command:
+        cmd: rsync --recursive --links --perms --checksum --delete --itemize-changes '{{ rendered_directory }}/' '{{ release_directory }}/'
+      register: static_web_release
+      changed_when: static_web_release.stdout | length > 0
 
 - name: Deploy the container
   ansible.builtin.import_role:

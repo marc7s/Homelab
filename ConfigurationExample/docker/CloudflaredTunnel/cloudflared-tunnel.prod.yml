@@ -1,7 +1,7 @@
 services:
 
   prod-tunnel:
-    image: cloudflare/cloudflared:2026.10.2
+    image: cloudflare/cloudflared:2026.12.0
     container_name: prod-cloudflared-tunnel
     restart: always # Prod should restart automatically on VM startup
     command: tunnel --metrics 127.0.0.1:2000 run # The metrics server provides the readiness endpoint used by the healthcheck
@@ -14,3 +14,17 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    networks:
+      - tunnel-internet # Reaches Cloudflare, but nothing local (see `docker_internet_only_networks`)
+      - public-web # Reaches the public containers by their container names, such as `http://prod-homepage:80`
+    # The DNS server of the LAN is blocked on `tunnel-internet`, so use public ones
+    dns:
+      - 1.1.1.1
+      - 1.0.0.1
+
+networks:
+  # Both created by `setup/docker-setup.yml`
+  tunnel-internet:
+    external: true
+  public-web:
+    external: true

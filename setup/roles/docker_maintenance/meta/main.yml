@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: marc7s
+  description: Nightly patch updates and vulnerability scans of the public containers on the docker VM
+  license: MIT
+  min_ansible_version: '2.15'
+dependencies: []

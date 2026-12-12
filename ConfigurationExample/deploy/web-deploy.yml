@@ -56,12 +56,31 @@
           tags:
             - fullstackwebapp-frontend
 
+    # Public through the Cloudflare tunnel, on the isolated `public-web` network. The database is kept in the
+    # `passwordpusher-prod_prod-passwordpusher-storage` volume, so keep the project name to keep the pushed passwords
+    - name: Deploy Password Pusher
+      tags:
+        - passwordpusher
+      when: env | default('') == 'prod' # Only PROD
+      ansible.builtin.import_role:
+        name: deploy-docker
+      vars:
+        build: false
+        relative_project_root: PasswordPusher
+        remote_build_directory: '/Deploy/{{ env }}-password-pusher'
+        project_name: 'passwordpusher'
+        compose_name: 'passwordpusher'
+        required_folders:
+          - '/Deploy/{{ env }}-password-pusher'
+
     - name: Deploy static websites
       tags:
         - static-websites
         - static
       block:
+        # Only DEV runs PHP, in PROD the PHP pages are rendered to static files when deploying
         - name: Deploy PHP processor
+          when: env == 'dev'
           import_role:
             name: deploy-docker
           vars:
@@ -86,17 +105,19 @@
                 - static-websites
                 - static-sites
           vars:
-            image_name: 'nginx:1.30.6-trixie'
+            image_name: 'nginx:1.30-trixie' # Minor version only, the nightly maintenance on the docker VM pulls the patches
             relative_project_root: '{{ item.relative_project_root }}'
             project_name: '{{ item.project_name }}'
-            php_processor_name: '{{ env }}-php'
-            php_processor_port: 9000
-            external_port: '{{ (env == "prod") | ternary(item.prod_port, item.dev_port) }}'
+            php_processor_name: 'dev-php' # DEV only
+            php_processor_port: 9000 # DEV only
+            php_render_image: 'php:8.5-cli' # PROD only, renders the PHP pages when deploying. Minor version only, so it gets the patches
+            external_port: '{{ item.dev_port }}' # DEV only, PROD is only reachable through the Cloudflare tunnel
+            prod_network: public-web # The isolated network of the public containers, see `docker_isolated_networks`
           # For each of the following folders that contain static websites, deploy them
           loop:
-            - { project_name: 'site1', relative_project_root: 'Site 1', dev_port: 5050, prod_port: 7050 }
-            - { project_name: 'site2', relative_project_root: 'Site 2', dev_port: 5051, prod_port: 7051 }
-            - { project_name: 'site3', relative_project_root: 'Site 3', dev_port: 5052, prod_port: 7052 }
+            - { project_name: 'site1', relative_project_root: 'Site 1', dev_port: 5050 }
+            - { project_name: 'site2', relative_project_root: 'Site 2', dev_port: 5051 }
+            - { project_name: 'site3', relative_project_root: 'Site 3', dev_port: 5052 }
           tags:
             - static
             - static-websites

@@ -22,3 +22,28 @@ docker_daemon_options:
   default-address-pools:
     - base: 10.200.0.0/16
       size: 24
+
+# The compose projects (as `docker compose ls` names them) of the containers that are reachable from the internet, through the
+# Cloudflare tunnel. The nightly maintenance installed by `setup/docker-setup.yml` applies their patch updates and scans them for
+# vulnerabilities, see "Nightly maintenance of the public containers" in the README
+docker_maintenance_projects:
+  - site1-prod
+  - site2-prod
+  - cloudflared-tunnel-prod
+
+# Internal networks created by `setup/docker-setup.yml`, whose containers can only reach each other: not the LAN, the internet or the docker VM.
+# `public-web` holds the containers that are public through the Cloudflare tunnel, and the tunnel itself
+docker_isolated_networks:
+  - public-web
+
+# Networks created by `setup/docker-setup.yml` that reach the internet but nothing local: a firewall blocks them from private addresses
+# (the LAN, Tailscale and the other Docker networks) and from the docker VM. `tunnel-internet` is how the Cloudflare tunnel reaches Cloudflare,
+# so the tunnel can only reach the containers on its isolated networks, even if its routes are changed in the Cloudflare dashboard
+docker_internet_only_networks:
+  - { name: tunnel-internet, bridge: br-tunnel }
+
+# Networks created by `setup/docker-setup.yml` whose containers can only talk to each other: a firewall stops them from starting
+# connections to anything outside the network (the internet, the LAN, the other Docker networks and the docker VM), while their
+# published ports still work. For example an app and its database
+docker_no_egress_networks: []
+#  - { name: myapp, bridge: br-myapp }

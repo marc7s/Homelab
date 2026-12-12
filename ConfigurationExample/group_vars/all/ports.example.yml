@@ -13,5 +13,3 @@ PORTS:
         Frontend:
             DEV: 5000
             PROD: 7000
-
-    PasswordPusher: 5100

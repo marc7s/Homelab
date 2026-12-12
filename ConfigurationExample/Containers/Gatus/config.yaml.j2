@@ -62,7 +62,7 @@ endpoints:
 {{ http('FullStackWebApp frontend', 'FullStackWebApp', 'http://' ~ docker_host ~ ':' ~ PORTS.FullStackWebApp.Frontend.PROD) }}
 {{ http('FullStackWebApp backend', 'FullStackWebApp', 'http://' ~ docker_host ~ ':' ~ PORTS.FullStackWebApp.Backend.PROD) }}
 {{ tcp('FullStackWebApp database', 'FullStackWebApp', docker_host, PORTS.FullStackWebApp.Database.PROD) }}
-{{ http('Password Pusher', 'Applications', 'http://' ~ docker_host ~ ':' ~ PORTS.PasswordPusher) }}
 
   # Public websites, which also verifies that the Cloudflare tunnel works
 {{ http('Public website', 'Public', 'https://your.domain.com') }}
+{{ http('Password Pusher', 'Public', 'https://pass.your.domain.com/up') }}

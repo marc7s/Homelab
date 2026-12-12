@@ -20,6 +20,10 @@
   roles:
     - rootssh # Root may log in with a key (used with the VS Code SSH plugin to develop remotely), never with a password
     - geerlingguy.docker
+    # Nightly patch updates and vulnerability scans of the public containers, reported to Discord
+    - role: docker_maintenance
+      tags:
+        - docker-maintenance
   tasks:
     - name: Install packages
       ansible.builtin.apt:
@@ -47,16 +51,141 @@
         enabled: true
 
     # Disabled by default, set `docker_nfs_mounts_enabled: true` in the group vars to manage the mounts in `docker_nfs_mounts`
-    - name: Set up the mounts
-      ansible.posix.mount:
-        src: "{{ item.src }}"
-        path: "{{ item.path }}"
-        opts: "{{ item.opts }}"
-        boot: true
-        state: mounted
-        fstype: nfs
-      with_items: "{{ docker_nfs_mounts }}"
+    - name: Set up the NFS mounts
       when: docker_nfs_mounts_enabled | default(false)
+      tags:
+        - nfs-mounts
+      block:
+        # If the NFS server is still starting (such as the TrueNAS VM when Proxmox boots), keep trying for a few minutes
+        # instead of giving up after the defaults, so the mounts survive a reboot of the whole server
+        - name: Set up the mounts
+          ansible.posix.mount:
+            src: "{{ item.src }}"
+            path: "{{ item.path }}"
+            opts: "{{ item.opts }},_netdev,retry=5,x-systemd.mount-timeout=5min"
+            boot: true
+            state: mounted
+            fstype: nfs
+          with_items: "{{ docker_nfs_mounts }}"
+
+        # Docker only waits for the network by default, so the containers could start before the mounts and bind mount the
+        # empty folders instead. This only orders the start: Docker still starts if a mount fails
+        - name: Create the Docker drop-in folder
+          ansible.builtin.file:
+            path: /etc/systemd/system/docker.service.d
+            state: directory
+            owner: root
+            group: root
+            mode: '0755'
+
+        - name: Start Docker after the mounts
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/docker.service.d/after-mounts.conf
+            content: |
+              # Managed by setup/docker-setup.yml
+              [Unit]
+              Wants=remote-fs.target
+              After=remote-fs.target
+            owner: root
+            group: root
+            mode: '0644'
+          register: docker_after_mounts
+
+        - name: Reload systemd for the Docker drop-in
+          ansible.builtin.systemd_service:
+            daemon_reload: true
+          when: docker_after_mounts.changed
+
+    # Internal networks for containers that must not reach anything else, such as the containers that are public through the
+    # Cloudflare tunnel: they can only reach the other containers on the same network. With the isolated gateway, the network
+    # also has no address on the docker VM, so the containers can not reach the services of the VM itself (such as SSH).
+    # List the network names in `docker_isolated_networks` in the group vars, and use them as `external` networks in the compose files.
+    # Needs Docker 28 or later
+    - name: Create the isolated networks
+      community.docker.docker_network:
+        name: "{{ item }}"
+        internal: true
+        driver_options:
+          com.docker.network.bridge.gateway_mode_ipv4: isolated
+      loop: "{{ docker_isolated_networks | default([]) }}"
+      tags:
+        - isolated-networks
+
+    # Docker networks with firewall rules, listed in the group vars as `{ name: NETWORK_NAME, bridge: BRIDGE_NAME }`, where the bridge
+    # name is at most 15 characters. Use them as `external` networks in the compose files.
+    #   `docker_internet_only_networks`: for containers that need the internet but nothing local, such as the Cloudflare tunnel.
+    #     They are blocked from private addresses (the LAN, Tailscale and the other Docker networks) and from the services of the docker VM.
+    #     Containers on them can not use the DNS server of the LAN either, so set public DNS servers on them (`dns:` in the compose file)
+    #   `docker_no_egress_networks`: for containers that only talk to each other, but are still reachable through their published ports,
+    #     such as an app and its database. They can not start connections to anything outside the network: not the internet, the LAN,
+    #     the other Docker networks or the docker VM. Replies to the clients of their published ports are allowed
+    - name: Set up the firewalled networks
+      when: (docker_internet_only_networks | default([]) + docker_no_egress_networks | default([])) | length > 0
+      tags:
+        - firewalled-networks
+      block:
+        - name: Create the firewalled networks
+          community.docker.docker_network:
+            name: "{{ item.name }}"
+            driver_options:
+              com.docker.network.bridge.name: "{{ item.bridge }}"
+          loop: "{{ docker_internet_only_networks | default([]) + docker_no_egress_networks | default([]) }}"
+
+        # The firewall rules are added again whenever Docker starts, since they are not kept across reboots.
+        # Uses the DOCKER-USER chain of the iptables firewall backend of Docker
+        - name: Install the network firewall script
+          ansible.builtin.copy:
+            dest: /usr/local/sbin/docker-network-firewall
+            content: |
+              #!/bin/sh
+              # Managed by setup/docker-setup.yml: the firewall rules of the internet-only and no-egress Docker networks
+              set -eu
+              add() { iptables -C "$@" 2>/dev/null || iptables -I "$@"; }
+              for bridge in {{ docker_internet_only_networks | default([]) | map(attribute='bridge') | join(' ') }}; do
+                  for private in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do
+                      add DOCKER-USER -i "$bridge" -d "$private" -j DROP # Forwarded traffic, including the published ports of other containers
+                  done
+                  add INPUT -i "$bridge" -j DROP # The services of the docker VM itself, such as SSH
+              done
+              for bridge in {{ docker_no_egress_networks | default([]) | map(attribute='bridge') | join(' ') }}; do
+                  add DOCKER-USER -i "$bridge" ! -o "$bridge" -m conntrack --ctstate NEW -j DROP # New connections out of the network
+                  add INPUT -i "$bridge" -m conntrack --ctstate NEW -j DROP # New connections to the docker VM itself
+              done
+            owner: root
+            group: root
+            mode: '0755'
+          register: docker_network_firewall_script
+
+        - name: Install the network firewall service
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/docker-network-firewall.service
+            content: |
+              # Managed by setup/docker-setup.yml
+              [Unit]
+              Description=Firewall rules of the internet-only and no-egress Docker networks
+              After=docker.service
+              Requires=docker.service
+              PartOf=docker.service
+
+              [Service]
+              Type=oneshot
+              RemainAfterExit=true
+              Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+              ExecStart=/usr/local/sbin/docker-network-firewall
+
+              [Install]
+              WantedBy=docker.service
+            owner: root
+            group: root
+            mode: '0644'
+          register: docker_network_firewall_service
+
+        - name: Enable the network firewall
+          ansible.builtin.systemd_service:
+            name: docker-network-firewall.service
+            enabled: true
+            state: "{{ (docker_network_firewall_script.changed or docker_network_firewall_service.changed) | ternary('restarted', 'started') }}"
+            daemon_reload: true
 
     - name: Create Repos folder
       ansible.builtin.file:

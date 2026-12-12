@@ -1,0 +1,19 @@
+---
+# The compose projects (as `docker compose ls` names them) of the containers that are reachable from the internet. Set it in
+# `Configuration/group_vars/homelab_docker/vars.yml`. Every night their images are pulled again and the containers whose image changed
+# are recreated, which applies the patch updates when the compose files use minor version tags (such as `nginx:1.30-trixie`).
+# Images that are built or pinned to a full version are not changed, but they are still scanned
+docker_maintenance_projects: []
+
+# When the maintenance runs (systemd OnCalendar syntax). The containers that get a patch are down for a few seconds
+docker_maintenance_schedule: '*-*-* 04:00:00'
+
+# The Trivy image used for the vulnerability scans, see https://github.com/aquasecurity/trivy/releases
+docker_maintenance_trivy_image: aquasec/trivy:0.77.0
+
+# Only vulnerabilities of these severities, that have a fixed version, are reported
+docker_maintenance_severities: HIGH,CRITICAL
+
+# The Discord webhook the reports are sent to, the same one as Gatus uses. Without it, the reports are only in the journal
+# (`journalctl -u docker-maintenance`)
+docker_maintenance_discord_webhook: "{{ vault_gatus_discord_webhook | default('') }}"

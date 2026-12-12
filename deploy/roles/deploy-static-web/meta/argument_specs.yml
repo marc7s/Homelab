@@ -1,17 +1,17 @@
 ---
 argument_specs:
   main:
-    short_description: A default entry point for deploying a static HTML/PHP website
+    short_description: A default entry point for deploying a static HTML/PHP website. In DEV the PHP pages run in a PHP processor, in PROD they are rendered to static files when deploying
     options:
       relative_project_root:
         type: "path"
         required: true
-        description: "The folder of the website inside /Repos/Static-Websites, which is also its folder inside /var/www/html in the PHP processor"
+        description: "The folder of the website inside /Repos/Static-Websites, which is also its folder inside /var/www/html in the DEV PHP processor"
 
       project_name:
         type: "str"
         required: true
-        description: "The name of the container. In PROD, the website is served from /Deploy/Static-Websites/prod-PROJECT_NAME/www, which the PHP processor needs to mount as well"
+        description: "The name of the container. In PROD, the website is served from /Deploy/Static-Websites/prod-PROJECT_NAME/www"
 
       image_name:
         type: "str"
@@ -20,15 +20,25 @@ argument_specs:
 
       external_port:
         type: "int"
-        required: true
-        description: "The port on the docker VM that the website is served on"
+        required: false
+        description: "The port on the docker VM that the website is served on. Not used in PROD when `prod_network` is set"
+
+      prod_network:
+        type: "str"
+        required: false
+        description: "PROD only: an existing network to put the website on instead of publishing a port, such as an isolated network that the Cloudflare tunnel reaches the website through (see `docker_isolated_networks` in `setup/docker-setup.yml`)"
 
       php_processor_name:
         type: "str"
-        required: true
-        description: "The container name of the PHP processor, e.g. `prod-php`"
+        required: false
+        description: "DEV only: the container name of the PHP processor, e.g. `dev-php`"
 
       php_processor_port:
         type: "int"
-        required: true
-        description: "The port of the PHP processor"
+        required: false
+        description: "DEV only: the port of the PHP processor"
+
+      php_render_image:
+        type: "str"
+        required: false
+        description: "PROD only: the PHP CLI image that renders the PHP pages to static files when deploying, e.g. `php:8.5-cli`"

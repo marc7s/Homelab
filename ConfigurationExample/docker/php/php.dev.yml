@@ -1,7 +1,7 @@
 services:
 
   dev-php:
-    image: php:8.5.12-fpm
+    image: php:8.5-fpm
     container_name: dev-php
     restart: 'no' # Dev environment does not need to be live all the time
     volumes:
