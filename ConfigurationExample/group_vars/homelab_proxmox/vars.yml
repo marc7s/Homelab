@@ -41,7 +41,8 @@ modules:
     cpu_type: x86-64-v2-AES
     bios: ovmf
     machine_type: q35
-    network_bridge: vmbr0
+    # On the same bridge as TrueNAS, so the NFS traffic between them stays inside the host
+    network_bridge: vmbr10
     scsi_controller: virtio-scsi-single
     # The Debian cloud image the VM is created from, set up by cloud-init on the first boot
     cloud_image_url: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"

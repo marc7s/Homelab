@@ -140,17 +140,17 @@ At the moment, it walks you through every step, but if your homelab looks differ
 Otherwise, I would urge you to follow the instructions exactly as they are, since there are scripts that depend on you having set everything up in a precise way, with certain folder structures with specific names and so on.
 
 ## Installing Proxmox
-1. Install Proxmox, I used Proxmox VE 8.0.3. [Download](https://www.proxmox.com/en/downloads). Use a tool like [Rufus](https://rufus.ie/) to get the ISO to a USB.
+1. Install Proxmox VE 9, which the playbooks are written for (it is based on Debian 13 "trixie"). [Download](https://www.proxmox.com/en/downloads). Use a tool like [Rufus](https://rufus.ie/) to get the ISO to a USB.
 2. Follow the installation wizard to set it up. Set the hostname (FQDN) to `homelabservername.local`. [Reference](https://www.youtube.com/watch?v=sZcOlW-DwrU)
 3. Connect to Proxmox at `PROXMOX_IP_HERE:8006`, replacing with the IP the server got (check your router), log in with `root` and the password you set.
 
 ## Setting up a 10G NIC
-If you have a separate Network Interface Card, such as a 10 Gbit network card that you would like your TrueNAS Scale instance to use for fast transfer speeds, follow the next steps. **If you do not have a separate NIC**, edit the `Configuration/group_vars/homelab_proxmox/vars.yml` and change the `network_bridge` value to `vmbr0`, which is the default network bridge.
+If you have a separate Network Interface Card, such as a 10 Gbit network card that you would like your TrueNAS Scale instance to use for fast transfer speeds, follow the next steps. **If you do not have a separate NIC**, edit the `Configuration/group_vars/homelab_proxmox/vars.yml` and change the `network_bridge` values to `vmbr0`, which is the default network bridge. The Docker VM is on the same bridge as TrueNAS, so the NFS traffic between them stays inside the server instead of going through your network
 
 If it is not a 10G NIC, you might have to modify the following instructions a bit to fit your situation.
 1. In Proxmox, open the shell and run the following command: `dmesg | grep ixgbe`
 2. That should show you the 10G NIC. Make a note of the MAC Address, you will need it in the next step
-3. Follow the next steps [in the next section](#configuring-reliable-networking). Name the network device name "vmbr10" and make sure that matches with your `network_bridge` setting in the `Configuration/group_vars/homelab_proxmox/vars.yml` file
+3. Follow the next steps [in the next section](#configuring-reliable-networking). Name the network device name "vmbr10" and make sure that matches with your `network_bridge` settings in the `Configuration/group_vars/homelab_proxmox/vars.yml` file
 
 ## Configuring reliable networking
 Network interfaces might change if you reconfigure your server, as the names are generated, see [the documentation under the section Systemd Network Interface Names](https://pve.proxmox.com/wiki/Network_Configuration). To combat this, we set up links binding the MAC address of each NIC to a specific network interface name.
@@ -302,6 +302,18 @@ It is set up by `setup/git-setup.yml`, which is part of the server setup playboo
 `ansible-playbook setup/proxmox-setup.yml`
 7. Start the VMs, and enter them into the `Configuration/hosts.yml` file. Use the names your local DNS gives them (for example `docker.local.com`) if you have one, otherwise their IPs. The IP of the Docker VM is shown under `Summary` in Proxmox once it has booted. Everything else (the SSH config, Homepage and Gatus) uses the names from this file, so if a name changes you only change it there
 
+### Backing up the VMs
+The VMs are backed up every quarter (03:00 on the 1st of January, April, July and October), keeping the last 3 backups of each. The TrueNAS VM is backed up to the local storage of Proxmox, since backing it up to a share it serves itself would not help if it breaks. Only its boot disk is backed up, not the pools on the disks of the HBA. The other VMs are backed up to a share on TrueNAS. Snapshot mode is used, so the VMs keep running.
+1. In TrueNAS, create a dataset for the backups and share it over NFS, allowing the IP of the Proxmox host
+2. In Proxmox, go to `Datacenter -> Storage -> Add -> NFS`, with the ID `backups`, the TrueNAS IP as the server, the dataset as the export, and `VZDump backup file` as the content
+3. In the Proxmox shell, create the backup jobs, changing the VM IDs if yours differ (the Home Assistant VM gets its ID from the helper script):
+```bash
+common=(--mode snapshot --compress zstd --zstd 4 --prune-backups keep-last=3 --notes-template "{{guestname}}" --enabled 1)
+pvesh create /cluster/backup --id backup-truenas --schedule "*-1,4,7,10-1 03:00" --vmid 100 --storage local --comment "Quarterly: TrueNAS boot disk to the Proxmox SSDs" "${common[@]}"
+pvesh create /cluster/backup --id backup-vms --schedule "*-1,4,7,10-1 03:15" --vmid 110,120 --storage backups --comment "Quarterly: docker and Home Assistant to TrueNAS" "${common[@]}"
+```
+The jobs are shown under `Datacenter -> Backup`, where you can also run them right away with `Run now`. Before a risky change, such as a major Proxmox upgrade, run them once by hand.
+
 ## Setting up the Docker VM
 The Docker VM is installed by cloud-init on its first boot, with the `vault_docker_ssh_username` user, the `vault_docker_ssh_password` password and the `vault_docker_root_password` root password from the vault, the SSH key of the controller, and the QEMU guest agent (see `setup/templates/docker-vm-user-data.yml.j2`).
 1. Create a vault file for the docker setup by running `ansible-vault create Configuration/group_vars/homelab_docker/vault` and enter the following (modifying the values according to your needs):
@@ -354,16 +366,6 @@ The docker setup playbook installs a timer (the `docker_maintenance` role) that 
 2. It scans the images with Trivy, and sends the HIGH and CRITICAL vulnerabilities that have a fix to the Discord webhook in `vault_gatus_discord_webhook`. These are the ones the patch updates could not fix, so they need a newer minor or major version (tested in DEV first), or a redeploy for the self-built images
 
 Nothing is sent when everything is fine. Install or update it with `ansible-playbook setup/docker-setup.yml --tags docker-maintenance`, see what it would do with `python3 /usr/local/lib/docker-maintenance/docker-maintenance.py --dry-run` on the docker VM, and see the last runs with `journalctl -u docker-maintenance`.
-
-### Setting up CrowdSec
-1. Go to the Proxmox shell and run the following to add the CrowdSec repository: `curl -s https://install.crowdsec.net | sh`
-2. `apt update && apt upgrade`
-3. `apt install crowdsec`
-4. `apt install crowdsec-firewall-bouncer`
-5. `nano /etc/crowdsec/config.yaml`
-6. Add `use_wal: true` under as a property on `db_config`
-7. `service crowdsec start`
-8. `cscli console enroll YOUR_TOKEN_HERE`, get the token from the crowdsec website after creating an account
 
 ### Connecting to a Database
 Once Portainer is up and running, you should be able to connect to the SQL Server database. You can try that it works by SSHing into the portainer VM, then running `docker exec -it sqlserver "bash"` to start an interactive bash terminal inside the `sqlserver` docker container, then running `/opt/mssql-tools/bin/sqlcmd -S localhost -U SA`, entering the SA account password (from the `.env.dev.vault` file). It should then display `1>` if it is working, according to the [documentation](https://learn.microsoft.com/en-us/sql/linux/quickstart-install-connect-docker?view=sql-server-ver16&preserve-view=true&pivots=cs1-bash#connect-to-sql-server).
@@ -489,27 +491,6 @@ controller_smb_mounts:
 The username and password are stored in a credentials file that only root can read, instead of in plain text in `/etc/fstab`.
 4. Remove the placeholder `Configuration/group_vars/controller/vault.example` file
 5. Run the controller setup with `ansible-playbook setup/controller-setup.yml`
-
-### Installing Emby
-1. Under `Datasets`, create a new dataset named `configs`
-2. Select the `configs` dataset, and add a new dataset named `emby-config` so that it becomes the child of `configs`
-3. Under `Apps` -> `Available Applications`, install Emby with the following settings:
-  
-  Application Name: emby
-  
-  Environment Variables for Emby Server:
-    Note: Double check that these match with the `emby` user under `Credentials` -> `Local Users`, and that the user/group has the right permissions on the datasets you need
-    - UID: `1000`
-    - GID: `100`
-    - GIDLIST: `100`
-  
-  Enable Host Network: yes
-  
-  Enable Host Path for Emby Server Config Volume: yes
-  
-  Host Path for Emby Server Config Volume: choose the `emby-config` dataset you created
-  
-  Emby Server Extra Host Path Volumes: add your libraries here, for example if you have images on `/mnt/homelab-storage/images` you would select that as `Host Path`, and under `Mount Path in Pod` you would enter `/storage/images` if you want it named `images`
 
 ## Setting up proxbox (a copy of the server for development and testing purposes)
 This is useful for development of this project, as it allows you to virtualize a new homelab server, treating it as a new homelab. In that nested server running Proxmox, you can run the playbooks to validate that everything works, and easily wipe the VM to start over from scratch, making sure you have not forgotten to automate or document any required steps.

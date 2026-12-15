@@ -3,3 +3,4 @@ Configuration/
 filter_plugins/__pycache__
 .ansible/
 __pycache__/
+.mcp.json

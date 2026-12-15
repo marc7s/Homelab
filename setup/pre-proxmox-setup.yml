@@ -11,40 +11,61 @@
   become_user: root
   hosts: homelab_proxmox
   tasks:
+    # Proxmox VE 9 (Debian 13 "trixie") uses deb822 `.sources` files. The enterprise repositories need a subscription,
+    # so they are disabled and the no-subscription repository is used instead. Ceph is not used, so its repository stays disabled.
     # References:
     # https://pve.proxmox.com/wiki/Package_Repositories#sysadmin_no_subscription_repo
     # https://pve.proxmox.com/wiki/Package_Repositories#sysadmin_enterprise_repo
-    - name: Disable Enterprise repositories
+    - name: Use the no-subscription repositories
       block:
-        - name: Add no-subscription repo source
-          ansible.builtin.blockinfile:
-            path: /etc/apt/sources.list
-            block: |
-              # Proxmox VE pve-no-subscription repository provided by proxmox.com,
-              # NOT recommended for production use
-              deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription
-            state: present
+        - name: Add the no-subscription repository
+          ansible.builtin.copy:
+            dest: /etc/apt/sources.list.d/proxmox.sources
+            mode: '0644'
+            content: |
+              Types: deb
+              URIs: http://download.proxmox.com/debian/pve
+              Suites: trixie
+              Components: pve-no-subscription
+              Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
 
-        - name: Disable Enterprise repository
-          ansible.builtin.replace:
-            path: /etc/apt/sources.list.d/pve-enterprise.list
-            regexp: '^deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise'
-            replace: '# deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise'
+        - name: Disable the enterprise repository
+          ansible.builtin.copy:
+            dest: /etc/apt/sources.list.d/pve-enterprise.sources
+            mode: '0644'
+            content: |
+              Types: deb
+              URIs: https://enterprise.proxmox.com/debian/pve
+              Suites: trixie
+              Components: pve-enterprise
+              Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+              Enabled: false
 
-        - name: Replace ceph repository
-          ansible.builtin.replace:
-            path: /etc/apt/sources.list.d/ceph.list
-            regexp: '^deb https://enterprise.proxmox.com/debian/ceph-quincy bookworm enterprise'
-            replace: |-
-              # deb https://enterprise.proxmox.com/debian/ceph-quincy bookworm enterprise
-
-              # No-Subscription repository
-              deb http://download.proxmox.com/debian/ceph-quincy bookworm no-subscription
+        - name: Disable the Ceph enterprise repository
+          ansible.builtin.copy:
+            dest: /etc/apt/sources.list.d/ceph.sources
+            mode: '0644'
+            content: |
+              Types: deb
+              URIs: https://enterprise.proxmox.com/debian/ceph-squid
+              Suites: trixie
+              Components: enterprise
+              Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+              Enabled: false
 
         - name: Validate that it worked by updating the packages
           ansible.builtin.apt:
             force_apt_get: true
             update_cache: true
+
+    # KSM merges identical memory pages of the VMs, which only helps when they are given more RAM than the host has.
+    # With ballooning off and the VMs fitting in the RAM, it only costs CPU time (and power) scanning the memory.
+    # KSM itself stays off from the next boot, as only ksmtuned turns it on
+    - name: Disable KSM
+      ansible.builtin.systemd_service:
+        name: ksmtuned
+        enabled: false
+        state: stopped
 
 # After the repositories above, since git is installed from them
 - name: Set up git access on Proxmox
