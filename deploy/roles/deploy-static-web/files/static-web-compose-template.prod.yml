@@ -5,15 +5,20 @@ services:
     container_name: {{ env_name }}-{{ project_name }}
     restart: 'always'
 {% if prod_network | default('') %}
+{% if prod_port is defined %}
+    # Can only be reached through its published port and from the other containers on this network
+{% else %}
     # Only reachable from the other containers on this network, such as the Cloudflare tunnel, which reaches it as `{{ env_name }}-{{ project_name }}:80`
+{% endif %}
     networks:
       - {{ prod_network }}
-{% else %}
+{% endif %}
+{% if prod_port is defined or not prod_network | default('') %}
     ports:
-      - {{ external_port }}:80
+      - {{ prod_port | default(external_port) }}:80
 {% endif %}
     volumes:
-      # A copy of the website taken (and its PHP pages rendered) when deploying
+      # A copy of the website taken (and its PHP pages rendered, or the built website unpacked) when deploying
       - type: bind
         source: {{ release_directory }}
         target: /var/www/html
@@ -21,7 +26,7 @@ services:
       - type: bind
         source: {{ deploy_directory }}/nginx.{{ env_name }}.conf
         target: /etc/nginx/conf.d/default.conf
-    # Public through the Cloudflare tunnel, so the container gets as few rights as possible: a read-only file system,
+    # Possibly public through the Cloudflare tunnel, so the container gets as few rights as possible: a read-only file system,
     # only the capabilities nginx needs to start (binding port 80 and switching the workers to the nginx user) and no privilege escalation
     read_only: true
     tmpfs:
@@ -48,5 +53,5 @@ services:
 
 networks:
   {{ prod_network }}:
-    external: true # Created by `setup/docker-setup.yml`, see `docker_isolated_networks`
+    external: true # Created by `setup/docker-setup.yml`, see `docker_isolated_networks` and `docker_no_egress_networks`
 {% endif %}

@@ -521,7 +521,7 @@ An example could be
 or, to deploy all `infra` projects to PROD,
 `ansible-playbook Configuration/deploy/infra-deploy.yml --extra-vars env=prod`
 
-Note that if using the `deploy-docker` or `deploy-static-web` roles to deploy, you can even use templating inside the docker compose files. In PROD, static websites are served from a copy of their repository in `/Deploy/Static-Websites/prod-PROJECT_NAME/www`, taken when deploying, with their PHP pages rendered to static files so no PHP runs in PROD (the PHP processor is only used in DEV). The rendered compose files are placed in `/Deploy/compose` on the docker VM, named `PROJECT_NAME-ENV_NAME.yml`.
+Note that if using the `deploy-docker` or `deploy-static-web` roles to deploy, you can even use templating inside the docker compose files. In PROD, static websites are served from a copy of their repository in `/Deploy/Static-Websites/prod-PROJECT_NAME/www`, taken when deploying, with their PHP pages rendered to static files so no PHP runs in PROD (the PHP processor is only used in DEV). A website that is built elsewhere, for example on your own computer, can instead be served from the zip of the build with `prebuilt_archive`, and `prod_port` publishes a PROD website on a port of the docker VM, for websites that are only meant for your local network (see `deploy/roles/deploy-static-web/meta/argument_specs.yml` and the example in `ConfigurationExample/deploy/web-deploy.yml`). The rendered compose files are placed in `/Deploy/compose` on the docker VM, named `PROJECT_NAME-ENV_NAME.yml`.
 
 ### Deploying from a GUI
 Instead of typing the commands, you can start a small web GUI from WSL:

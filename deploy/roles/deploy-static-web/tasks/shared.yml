@@ -1,11 +1,13 @@
 ---
 - name: Set paths
   ansible.builtin.set_fact:
-    source_directory: '/Repos/Static-Websites/{{ relative_project_root }}'
+    source_directory: '/Repos/Static-Websites/{{ relative_project_root | default("") }}'
     deploy_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}'
     release_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/www'
     render_source_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/src'
     rendered_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/rendered'
+    prebuilt_archive_path: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/website.zip'
+    unpacked_directory: '/Deploy/Static-Websites/{{ env_name }}-{{ project_name }}/unpacked'
     compose_name: '{{ project_name }}'
     static_web_compose_template: '{{ role_path }}/files/static-web-compose-template.{{ env_name }}.yml'
     is_release_mode: '{{ env_name == "prod" }}'
@@ -36,7 +38,7 @@
 #      so updating it does not require rebuilding or restarting the container
 # rsync is used directly, since the synchronize module copies from the controller rather than between folders on the server
 - name: Render the PHP pages
-  when: is_release_mode
+  when: is_release_mode and prebuilt_archive | default('') | length == 0
   become: true
   become_user: root
   block:
@@ -82,6 +84,41 @@
       register: static_web_release
       changed_when: static_web_release.stdout | length > 0
 
+# A website built elsewhere (`prebuilt_archive`) is served as it was built:
+#   1. The zip is copied from the controller, which is skipped when the copy on the server is already the same
+#   2. It is unpacked to the unpacked folder, which is not served. Python unpacks it, since it is on the server already for Ansible
+#   3. Its folder is copied to the release folder, as for the rendered websites above
+- name: Unpack the prebuilt website
+  when: is_release_mode and prebuilt_archive | default('') | length > 0
+  become: true
+  become_user: root
+  block:
+    - name: Copy the archive of the built website
+      ansible.builtin.copy:
+        src: '{{ prebuilt_archive }}'
+        dest: '{{ prebuilt_archive_path }}'
+        mode: '0644'
+
+    - name: Remove the previously unpacked website
+      ansible.builtin.file:
+        path: '{{ unpacked_directory }}'
+        state: absent
+      changed_when: false # Only an intermediate step, the release folder shows whether the website changed
+
+    - name: Unpack the website
+      ansible.builtin.command:
+        argv: [python3, -m, zipfile, --extract, '{{ prebuilt_archive_path }}', '{{ unpacked_directory }}']
+      changed_when: false # Only an intermediate step, the release folder shows whether the website changed
+
+    # Compares the contents rather than the timestamps, since every unpacking writes new files
+    - name: Copy the unpacked website to the release folder # noqa: command-instead-of-module
+      ansible.builtin.command:
+        cmd: >-
+          rsync --recursive --links --perms --checksum --delete --itemize-changes
+          '{{ unpacked_directory }}/{{ prebuilt_archive | basename | regex_replace('\.zip$', '') }}/' '{{ release_directory }}/'
+      register: static_web_release
+      changed_when: static_web_release.stdout | length > 0
+
 - name: Deploy the container
   ansible.builtin.import_role:
     name: deploy-docker
@@ -92,5 +129,5 @@
     relative_compose_root: static-web
     # The compose template of this role is rendered directly by deploy-docker
     compose_template_path: '{{ static_web_compose_template }}'
-    project_name: '{{ project_name }}'
-    compose_name: '{{ compose_name }}'
+    # `project_name` and `compose_name` are already set for deploy-docker: setting them here to themselves
+    # is a recursive loop when this role is imported rather than included

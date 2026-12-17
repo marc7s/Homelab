@@ -5,8 +5,13 @@ argument_specs:
     options:
       relative_project_root:
         type: "path"
-        required: true
-        description: "The folder of the website inside /Repos/Static-Websites, which is also its folder inside /var/www/html in the DEV PHP processor"
+        required: false
+        description: "The folder of the website inside /Repos/Static-Websites, which is also its folder inside /var/www/html in the DEV PHP processor. Required unless `prebuilt_archive` is set"
+
+      prebuilt_archive:
+        type: "path"
+        required: false
+        description: "PROD only: instead of a repository, serve a website that was already built, from a zip on the controller with one folder named like the zip (`NAME.zip` holds `NAME/`). It is served as it is, without rendering any PHP. Put the version in the file name, so the configuration shows which build is deployed"
 
       project_name:
         type: "str"
@@ -26,7 +31,12 @@ argument_specs:
       prod_network:
         type: "str"
         required: false
-        description: "PROD only: an existing network to put the website on instead of publishing a port, such as an isolated network that the Cloudflare tunnel reaches the website through (see `docker_isolated_networks` in `setup/docker-setup.yml`)"
+        description: "PROD only: an existing network to put the website on instead of publishing a port, such as an isolated network that the Cloudflare tunnel reaches the website through (see `docker_isolated_networks` in `setup/docker-setup.yml`). With `prod_port`, the port is published as well"
+
+      prod_port:
+        type: "int"
+        required: false
+        description: "PROD only: the port on the docker VM to publish the website on, also when `prod_network` is set. That network must then not be an internal one such as those in `docker_isolated_networks`, whose containers can not be reached through published ports. For a website that is only reachable on the local network, use a network from `docker_no_egress_networks`, so it can not start connections to anything else"
 
       php_processor_name:
         type: "str"

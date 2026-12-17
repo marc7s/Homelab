@@ -122,3 +122,19 @@
             - static
             - static-websites
             - static-sites
+
+    # A website that is built on your own computer and only reachable on the local network. The zip of the build is served as it is.
+    # It is on the `prebuilt` network, so it can be reached through its port but can not start any connections. Add that network
+    # to `docker_no_egress_networks` as `{ name: prebuilt, bridge: br-prebuilt }` and run `setup/docker-setup.yml` before deploying it
+    - name: Deploy a prebuilt website
+      tags:
+        - prebuilt-website
+      when: env | default('') == 'prod' # Only PROD
+      ansible.builtin.import_role:
+        name: deploy-static-web
+      vars:
+        project_name: 'prebuilt-website'
+        image_name: 'nginx:1.30-trixie'
+        prebuilt_archive: '/mnt/d/Repos/MyWebsite/dist/my-website-1.2.0.zip' # On the controller, holds the folder `my-website-1.2.0`
+        prod_network: prebuilt
+        prod_port: 7050
