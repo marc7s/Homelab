@@ -421,15 +421,6 @@ IMPORTANT NOTE: The `adapter` part is only needed for some Zigbee sticks, for ex
 1. `Settings -> Add-ons -> Add-on store -> Node-RED -> Install`
 2. Go to the Node-RED add-on, under Configuration enter a password and disable SSL, then select Save. Then, under Info, enable `Start on boot` and `Watchdog`. Finally, start the add-on
 
-### Installing HACS
-Reference: https://www.wundertech.net/how-to-install-hacs-on-home-assistant/
-Summary:
-1. Install the `Terminal & SSH` add-on
-2. Run the following command: `wget -O - https://get.hacs.xyz | bash -`
-3. Restart Home Assistant with `ha ha restart`
-4. Add the `HACS` integration
-5. Follow the installation guide
-6. Restart Home Assistant through `Settings -> System -> Hardware -> Restart Home Assistant`
 
 ### Setting up Gmail notifications
 1. Follow [this guide](https://www.home-assistant.io/integrations/google_mail/) to set up the Gmail integration
