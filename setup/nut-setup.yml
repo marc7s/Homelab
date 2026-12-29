@@ -1,0 +1,11 @@
+---
+# Shares the status of the UPS connected to Proxmox, for example with Home Assistant. Enabled with `nut.enabled` in
+# `group_vars/homelab_proxmox/vars.yml`. Run it on its own with `ansible-playbook setup/nut-setup.yml`,
+# it is also part of `setup/pre-proxmox-setup.yml` (run only this part with `--tags nut`)
+- name: Set up NUT for the UPS
+  hosts: homelab_proxmox
+  tasks:
+    - name: Set up NUT
+      when: nut.enabled | default(false)
+      ansible.builtin.include_role:
+        name: nut

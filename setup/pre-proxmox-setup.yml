@@ -79,3 +79,8 @@
   ansible.builtin.import_playbook: dashboard-setup.yml
   tags:
     - dashboard
+
+- name: Share the status of the UPS
+  ansible.builtin.import_playbook: nut-setup.yml
+  tags:
+    - nut

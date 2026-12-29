@@ -1,0 +1,4 @@
+# Managed by Ansible
+{% for address in nut_listen_addresses %}
+LISTEN {{ address }} 3493
+{% endfor %}

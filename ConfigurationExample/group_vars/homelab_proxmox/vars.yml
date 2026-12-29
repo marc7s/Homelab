@@ -49,3 +49,17 @@ modules:
     cloud_image_checksum: "sha512:https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS"
     # The Proxmox storage the cloud-init configuration is stored on, the `snippets` content type is enabled on it
     snippet_storage: local
+
+# The start and shutdown order of the VMs, set by `setup/vm-order.yml`. `up` is the number of seconds to wait
+# before starting the next VM. TrueNAS has to start before the VMs using its shares
+vm_startup_order:
+  - { vmid: 100, startup: "order=1,up=120" } # TrueNAS Scale
+  - { vmid: 110, startup: "order=2" } # Docker
+  - { vmid: 120, startup: "order=3" } # Home Assistant, its ID is chosen by the helper script
+
+# Share the status of a USB connected UPS with NUT, see `setup/nut-setup.yml`
+nut:
+  enabled: false
+
+nut_ups_name: ups
+nut_ups_description: "UPS"

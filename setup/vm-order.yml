@@ -1,0 +1,29 @@
+---
+# The order the VMs are started in when Proxmox boots, and shut down in (reversed) when it shuts down. TrueNAS has to
+# start before the VMs using its shares. Set as `vm_startup_order` in `group_vars/homelab_proxmox/vars.yml`.
+# Run it on its own with `ansible-playbook setup/vm-order.yml`, it is also part of `setup/proxmox-setup.yml`
+# (run only this part with `--tags vm-order`). Run it again after recreating a VM, for example Home Assistant
+- name: Set the start and shutdown order of the VMs
+  become: true
+  become_user: root
+  hosts: homelab_proxmox
+  gather_facts: false
+  tasks:
+    - name: Get the VM configurations
+      ansible.builtin.command: qm config {{ item.vmid }}
+      register: vm_order_configs
+      changed_when: false
+      failed_when: false # A VM that has not been created yet is skipped below
+      check_mode: false
+      loop: "{{ vm_startup_order | default([]) }}"
+
+    - name: Set the order of the VMs
+      ansible.builtin.command: qm set {{ item.item.vmid }} --startup {{ item.item.startup }}
+      when:
+        - item.rc == 0
+        - >-
+          ('startup: ' ~ item.item.startup) not in item.stdout_lines
+      changed_when: true
+      loop: "{{ vm_order_configs.results }}"
+      loop_control:
+        label: "VM {{ item.item.vmid }}: {{ item.item.startup }}"

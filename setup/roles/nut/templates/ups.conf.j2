@@ -1,0 +1,9 @@
+# Managed by Ansible
+maxretry = 3
+
+[{{ nut_ups_name }}]
+    driver = {{ nut_ups_driver }}
+    port = auto
+    vendorid = {{ nut_ups_vendor_id }}
+    productid = {{ nut_ups_product_id }}
+    desc = "{{ nut_ups_description }}"

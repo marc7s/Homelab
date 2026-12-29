@@ -1,0 +1,12 @@
+---
+- name: Restart NUT
+  become: true
+  become_user: root
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: restarted
+  # The enumerator creates a driver service for each UPS in `ups.conf`, `nut-driver.target` restarts them
+  loop:
+    - nut-driver-enumerator
+    - nut-driver.target
+    - nut-server

@@ -314,6 +314,16 @@ pvesh create /cluster/backup --id backup-vms --schedule "*-1,4,7,10-1 03:15" --v
 ```
 The jobs are shown under `Datacenter -> Backup`, where you can also run them right away with `Run now`. Before a risky change, such as a major Proxmox upgrade, run them once by hand.
 
+### Start order of the VMs
+The order the VMs start in, and shut down in (reversed), is set with `vm_startup_order` in `Configuration/group_vars/homelab_proxmox/vars.yml`. It is applied by the proxmox setup playbook. Run it again after creating the Home Assistant VM
+`ansible-playbook setup/vm-order.yml`
+
+### Monitoring a UPS
+With a UPS connected to the server over USB, [NUT](https://networkupstools.org/) can share its status with Home Assistant. Set `nut.enabled` to `true` in `Configuration/group_vars/homelab_proxmox/vars.yml` (the other settings are in `setup/roles/nut/defaults/main.yml`), then run
+`ansible-playbook setup/nut-setup.yml`
+
+In Home Assistant, add the `Network UPS Tools (NUT)` integration, with the IP of the Proxmox host, port `3493`, and no username or password. If Home Assistant is on another VLAN than Proxmox, first add a firewall rule in the router allowing it to reach TCP port 3493 on the Proxmox host. The server is not shut down automatically on power loss.
+
 ## Setting up the Docker VM
 The Docker VM is installed by cloud-init on its first boot, with the `vault_docker_ssh_username` user, the `vault_docker_ssh_password` password and the `vault_docker_root_password` root password from the vault, the SSH key of the controller, and the QEMU guest agent (see `setup/templates/docker-vm-user-data.yml.j2`).
 1. Create a vault file for the docker setup by running `ansible-vault create Configuration/group_vars/homelab_docker/vault` and enter the following (modifying the values according to your needs):

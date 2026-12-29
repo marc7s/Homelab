@@ -1,0 +1,72 @@
+---
+# Network UPS Tools (NUT) reads the UPS connected over USB and shares its status on the network.
+# Only monitoring is set up: `nut-monitor` (upsmon), which is what shuts a machine down, is kept disabled
+- name: Install NUT
+  become: true
+  become_user: root
+  ansible.builtin.apt:
+    name:
+      - nut-server
+      - nut-client
+    state: present
+    update_cache: true
+  register: nut_install
+
+# The udev rules of the package give NUT access to the UPS, but are only applied when a device is plugged in
+- name: Apply the udev rules to the connected UPS
+  become: true
+  become_user: root
+  ansible.builtin.command: udevadm trigger --subsystem-match=usb --action=add --settle
+  when: nut_install is changed
+  changed_when: true
+
+- name: Configure NUT
+  become: true
+  become_user: root
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/nut/{{ item }}"
+    owner: root
+    group: nut
+    mode: '0640'
+    backup: true
+  loop:
+    - nut.conf
+    - ups.conf
+    - upsd.conf
+  notify:
+    - Restart NUT
+
+- name: Keep the shutdown monitor disabled
+  become: true
+  become_user: root
+  ansible.builtin.systemd_service:
+    name: nut-monitor
+    enabled: false
+    state: stopped
+
+- name: Start NUT on boot
+  become: true
+  become_user: root
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - nut-driver-enumerator
+    - nut-server
+
+- name: Apply configuration changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Read the status of the UPS
+  ansible.builtin.command: upsc {{ nut_ups_name }}@127.0.0.1 ups.status
+  register: nut_status
+  changed_when: false
+  retries: 6
+  delay: 5
+  until: nut_status.rc == 0
+
+- name: Show the status of the UPS
+  ansible.builtin.debug:
+    msg: "UPS status: {{ nut_status.stdout }}"

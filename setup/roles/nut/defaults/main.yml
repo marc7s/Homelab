@@ -1,0 +1,15 @@
+---
+# The name the UPS is known by to NUT and its clients
+nut_ups_name: ups
+nut_ups_description: UPS
+nut_ups_driver: usbhid-ups
+
+# USB vendor and product ID of the UPS, as shown by `lsusb`
+nut_ups_vendor_id: "changeme"
+nut_ups_product_id: "changeme"
+
+# Clients can read the status of the UPS without logging in, so only listen where it is needed.
+# The LAN address is for Home Assistant
+nut_listen_addresses:
+  - 127.0.0.1
+  - "{{ ansible_facts['default_ipv4']['address'] }}"

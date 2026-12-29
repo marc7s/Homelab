@@ -168,3 +168,8 @@
               ansible.builtin.command:
                 cmd: qm resize {{ vmid }} scsi0 {{ modules.docker.disk_size }}G
               changed_when: true
+
+- name: Set the start and shutdown order of the VMs
+  ansible.builtin.import_playbook: vm-order.yml
+  tags:
+    - vm-order
